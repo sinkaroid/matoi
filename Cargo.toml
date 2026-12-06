@@ -1,6 +1,6 @@
 [package]
 name = "matoi"
-version = "15.8.5-alpha"
+version = "15.8.6-alpha"
 edition = "2024"
 rust-version = "1.98.0"
 default-run = "matoi"
