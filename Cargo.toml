@@ -1,0 +1,40 @@
+[package]
+name = "matoi"
+version = "15.7.0-alpha"
+edition = "2024"
+default-run = "matoi"
+description = "Unified REST + GraphQL API gateway for booru imageboards"
+
+[dependencies]
+async-graphql = { version = "7", default-features = false }
+async-graphql-axum = "7"
+axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "matched-path", "query", "tokio"] }
+bytes = "1"
+deadpool-redis = { version = "0.18", default-features = false, features = ["rt_tokio_1"] }
+dotenvy = "0.15"
+form_urlencoded = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+html-escape = "0.2"
+moka = { version = "0.12", default-features = false, features = ["future"] }
+quick-xml = { version = "0.37", features = ["serialize"] }
+rand = "0.9"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip", "brotli", "deflate"] }
+scraper = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+tower-http = { version = "0.6", default-features = false, features = ["cors", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "ansi"] }
+url = "2"
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
