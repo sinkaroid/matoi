@@ -7,7 +7,7 @@ fmt-check = ["fmt", "--check"]
 docs-gen = ["run", "--bin", "docs_gen"]
 ver = ["run", "--quiet", "--bin", "matoi", "--", "--version"]
 
-# Legacy ./dev_tools integration & prototype runners (opt-in --ignored)
+
 flush-cache = ["test", "--test", "live", "flush_cache", "--", "--ignored", "--nocapture"]
 test-matoi = ["test", "--test", "live", "test_matoi", "--", "--ignored", "--nocapture"]
 test-goquery = ["test", "--test", "live", "test_goquery", "--", "--ignored", "--nocapture"]

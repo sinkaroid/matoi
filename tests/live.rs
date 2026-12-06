@@ -178,7 +178,7 @@ async fn check_provider_live(
     let tag = active_tag.unwrap_or("yuri");
     println!("[{provider}] REST page 1 OK ({tag}, {} posts)", posts.len());
 
-    // Pagination check (Page 2)
+    // Pagination check (Page 2 and other)
     let page2_url = format!("{base_url}/api/{provider}/posts?tags={tag}&page=2&limit=3");
     let resp2 = client
         .get(&page2_url)
