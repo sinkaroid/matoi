@@ -3,13 +3,13 @@
 ## Project Overview
 
 Unified REST + GraphQL API gateway for booru imageboards.
-Stack: Rust (2024 Edition), Axum 0.8 + Tokio, Reqwest (singleton pool + streaming proxy), Redis (`deadpool-redis`) with bounded `moka` fallback, GraphQL (`async-graphql`), static Swagger UI (`docs/swagger.json`).
+Stack: Rust (2024 Edition), Axum 0.8 + Tokio, Reqwest (singleton pool + streaming proxy), Redis (`deadpool-redis`, fail-fast startup `PING` + keepalive), GraphQL (`async-graphql`), static Swagger UI (`docs/swagger.json`).
 
 ## Locked Decisions
 
 - **Framework**: Axum 0.8 + Tokio + Tower (`tower-http` CORS/trace)
 - **HTTP & Media Proxy**: One singleton `reqwest::Client` in `Arc<AppState>` + `Body::from_stream` chunked streaming (no full-body RAM buffering)
-- **Cache**: `deadpool-redis` (startup `PING` check) + bounded `moka::future::Cache` fallback
+- **Cache**: `deadpool-redis` (fail-fast startup `PING` check + 12h keepalive)
 - **GraphQL**: `async-graphql` + `async-graphql-axum` with depth/complexity bounds sharing exact service helpers with REST
 - **HTML Scraping**: `scraper` with static `LazyLock<Selector>` and guarded pre-parse HTML slicing
 - **Docs**: Static `docs/swagger.json` served at `/swagger`; `cargo docs-gen` (`src/bin/docs_gen.rs`) builds `docs/index.html` for GitHub Pages
@@ -39,7 +39,7 @@ Stack: Rust (2024 Edition), Axum 0.8 + Tokio, Reqwest (singleton pool + streamin
     ├── error.rs                # Typed AppError -> JSON error envelope
     ├── models.rs               # Normalized Post + REST response wrappers
     ├── state.rs                # Shared AppState (singleton reqwest, cache, metrics)
-    ├── cache.rs                # deadpool-redis + bounded moka fallback
+    ├── cache.rs                # deadpool-redis fail-fast cache + keepalive
     ├── metrics.rs              # Zero-dep Prometheus exporter
     ├── middleware.rs           # API key auth & MatchedPath metrics middleware
     ├── proxy.rs                # Streaming media proxy with Range/Cache forwarding & SSRF guard
@@ -47,7 +47,7 @@ Stack: Rust (2024 Edition), Axum 0.8 + Tokio, Reqwest (singleton pool + streamin
     ├── handlers.rs             # REST, system (/ & /ping & /metrics), and Swagger handlers
     ├── graphql.rs              # Unified GraphQL schema & GraphiQL playground
     ├── router.rs               # Route mapping and middleware wiring
-    └── providers/              # All 15 booru providers + inline real-world #[cfg(test)]
+    └── providers/              # Supported booru providers + inline real-world #[cfg(test)]
 ```
 
 ## Rules for Agents
