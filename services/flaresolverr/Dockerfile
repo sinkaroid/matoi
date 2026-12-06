@@ -1,10 +1,8 @@
 # Stage 1: Build the hyper-lightweight Rust memory API
-FROM rust:1.98-alpine AS builder
-RUN apk add --no-cache musl-dev gcc
+FROM rust:1.98-slim-bookworm AS builder
 WORKDIR /app
 COPY memapi/ .
-# Compile as a fully static musl binary for portability inside FlareSolverr
-RUN RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked
+RUN cargo build --release --locked
 
 # Stage 2: FlareSolverr
 FROM ghcr.io/flaresolverr/flaresolverr:latest
