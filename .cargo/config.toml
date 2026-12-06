@@ -5,6 +5,7 @@ prod = ["run", "--release", "--locked", "--bin", "matoi"]
 lint = ["clippy", "--all-targets", "--", "-D", "warnings"]
 fmt-check = ["fmt", "--check"]
 docs-gen = ["run", "--bin", "docs_gen"]
+chore-release = ["run", "--locked", "--quiet", "--bin", "chore_release", "--"]
 ver = ["run", "--quiet", "--bin", "matoi", "--", "--version"]
 
 
