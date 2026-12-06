@@ -1,4 +1,4 @@
-name: Dockerized
+name: dockerized
 
 on:
   push:
@@ -28,7 +28,7 @@ jobs:
         run: |
           NEW_VERSION=$(grep -oP '^version = "\K[^"]+' Cargo.toml || echo "0.0.0")
           OLD_VERSION=$(git show HEAD~1:Cargo.toml 2>/dev/null | grep -oP '^version = "\K[^"]+' || echo "0.0.0")
-          
+
           if [ "$NEW_VERSION" != "$OLD_VERSION" ]; then
             echo "changed=true" >> $GITHUB_OUTPUT
             echo "image_tag=$NEW_VERSION" >> $GITHUB_OUTPUT

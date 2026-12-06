@@ -1,0 +1,17 @@
+target/
+bin/
+tmp/
+.git/
+.github/
+.agents/
+.agent/
+.vscode/
+.idea/
+.env
+.env.*
+!.env.schema
+flaresolverr/
+redis/
+resources/
+*.md
+LICENSE
