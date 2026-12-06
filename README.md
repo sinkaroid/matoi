@@ -445,7 +445,7 @@ A custom Docker image with memory monitoring is provided:
 docker pull ghcr.io/sinkaroid/matoi-flaresolverr:latest
 ```
 
-The custom image bundles a Go memory monitoring sidecar (`memapi`) that reads the Linux `/proc` filesystem to calculate exact RSS of the FlareSolverr process tree — more accurate than cgroup-based metrics. See [`services/flaresolverr/`](./services/flaresolverr) for implementation details.
+The custom image bundles a Rust memory monitoring sidecar (`memapi`) that reads the Linux `/proc` filesystem to calculate exact RSS of the FlareSolverr process tree — more accurate than cgroup-based metrics. See [`services/flaresolverr/`](./services/flaresolverr) for implementation details.
 
 ## Eiyuu query completion
 
