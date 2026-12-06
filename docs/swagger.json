@@ -4,7 +4,7 @@
         "description": "Unified REST + GraphQL API gateway for booru imageboards",
         "title": "sinkaroid/matoi",
         "contact": {},
-        "version": "15.8.1-alpha"
+        "version": "15.8.2-alpha"
     },
     "basePath": "/",
     "paths": {
