@@ -71,7 +71,7 @@ pub async fn ping() -> Json<PingResponse> {
 
 pub async fn home(State(state): State<AppState>) -> Json<HomeResponse> {
     let server = get_server_location(&state).await;
-    let (rss, heap) = read_mem_strings();
+    let (rss, heap) = read_mem_strings(&state);
     let uptime_secs = state.start_time.elapsed().as_secs();
     let uptime = format_uptime(uptime_secs);
     let date = format_unix_utc(
@@ -134,16 +134,11 @@ async fn fetch_geolocation(state: &AppState) -> String {
     }
 }
 
-fn read_mem_strings() -> (String, String) {
-    let rss = match crate::metrics::read_process_rss_bytes() {
-        Some(bytes) => format!("{:.1} MB", bytes as f64 / 1024.0 / 1024.0),
-        None => "N/A".to_owned(),
-    };
-    let heap = match crate::metrics::read_process_data_bytes() {
-        Some(bytes) => format!("{:.2} MB", bytes as f64 / 1024.0 / 1024.0),
-        None => "N/A".to_owned(),
-    };
-    (rss, heap)
+fn read_mem_strings(state: &AppState) -> (String, String) {
+    let (rss_bytes, vsz_bytes) = state.metrics.rss_and_vsz_bytes();
+    let rss_mb = rss_bytes as f64 / 1024.0 / 1024.0;
+    let vsz_mb = vsz_bytes as f64 / 1024.0 / 1024.0;
+    (format!("{rss_mb:.2} MB"), format!("{vsz_mb:.2} MB"))
 }
 
 fn format_uptime(secs: u64) -> String {

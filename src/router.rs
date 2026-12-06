@@ -203,7 +203,14 @@ mod tests {
             .unwrap();
         assert!(metrics_resp.contains("http_requests_total"));
         assert!(metrics_resp.contains("route=\"/api/danbooru/posts\""));
+        assert!(metrics_resp.contains("process_resident_set_size_bytes"));
+        assert!(metrics_resp.contains("process_virtual_memory_bytes"));
+        assert!(metrics_resp.contains("process_start_time_seconds"));
         assert!(metrics_resp.contains("process_uptime_seconds"));
+        assert!(metrics_resp.contains("process_cpu_seconds_total"));
+        assert!(metrics_resp.contains("system_total_memory_bytes"));
+        assert!(metrics_resp.contains("tokio_worker_threads"));
+        assert!(metrics_resp.contains("tokio_global_queue_depth"));
         assert!(metrics_resp.contains("eventloop_lag_seconds"));
 
         server.abort();

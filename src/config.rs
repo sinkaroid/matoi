@@ -2,6 +2,11 @@ use std::env;
 use std::time::Duration;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const RUST_VERSION: &str = env!("CARGO_PKG_RUST_VERSION");
+
+pub fn default_user_agent() -> String {
+    format!("matoi/{APP_VERSION} Rust/{RUST_VERSION}")
+}
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -61,7 +66,7 @@ impl Config {
 
         let user_agent = env_str("MATOI_USER_AGENT")
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| format!("matoi/{APP_VERSION} Rust"));
+            .unwrap_or_else(default_user_agent);
 
         let enable_logs = env_bool("MATOI_ENABLE_LOGS", false);
         let enable_graphql = env_bool("MATOI_GRAPHQL", false);
@@ -134,5 +139,12 @@ mod tests {
         assert!(!masked.contains("secret123"));
         assert!(!masked.contains("admin"));
         assert!(masked.contains("203.0.113.10:6379"));
+    }
+
+    #[test]
+    fn default_user_agent_matches_jandapress_format() {
+        let ua = default_user_agent();
+        assert_eq!(ua, format!("matoi/{APP_VERSION} Rust/{RUST_VERSION}"));
+        assert!(ua.contains("Rust/1.98.0"));
     }
 }

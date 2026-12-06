@@ -1,7 +1,8 @@
 [package]
 name = "matoi"
-version = "15.8.0-alpha"
+version = "15.8.1-alpha"
 edition = "2024"
+rust-version = "1.98.0"
 default-run = "matoi"
 description = "Unified REST + GraphQL API gateway for booru imageboards"
 
@@ -22,6 +23,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 scraper = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 thiserror = "2"
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tower-http = { version = "0.6", default-features = false, features = ["cors", "trace"] }

@@ -52,10 +52,7 @@ async fn main() {
         }
     };
 
-    if cfg.malloc_trim {
-        spawn_opt_in_malloc_trim();
-    }
-    spawn_eventloop_lag_monitor(state.metrics.clone());
+    state.metrics.spawn_collector(cfg.malloc_trim);
 
     let ip: IpAddr = cfg.host.parse().unwrap_or(IpAddr::from([0, 0, 0, 0]));
     let addr = SocketAddr::from((ip, cfg.port));
@@ -77,36 +74,6 @@ async fn main() {
         eprintln!("Server error: {err}");
         process::exit(1);
     }
-}
-
-fn spawn_opt_in_malloc_trim() {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    {
-        tokio::spawn(async {
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
-            loop {
-                interval.tick().await;
-                let _ = tokio::task::spawn_blocking(|| unsafe {
-                    libc::malloc_trim(0);
-                })
-                .await;
-            }
-        });
-    }
-}
-
-fn spawn_eventloop_lag_monitor(metrics: std::sync::Arc<crate::metrics::Metrics>) {
-    tokio::spawn(async move {
-        let period = std::time::Duration::from_secs(1);
-        let mut expected = tokio::time::Instant::now() + period;
-        loop {
-            tokio::time::sleep_until(expected).await;
-            let now = tokio::time::Instant::now();
-            let lag = now.saturating_duration_since(expected);
-            metrics.set_eventloop_lag_nanos(u64::try_from(lag.as_nanos()).unwrap_or(u64::MAX));
-            expected = now + period;
-        }
-    });
 }
 
 async fn shutdown_signal() {

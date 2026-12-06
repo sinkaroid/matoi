@@ -1,6 +1,6 @@
 # Binaries and build artifacts
 target/
-bin/
+/bin/
 tmp/
 *.exe
 *.exe~
