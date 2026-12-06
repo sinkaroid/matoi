@@ -129,19 +129,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn xml_booru_parses_attributes_and_empty_posts() {
+    fn xml_booru_parses_live_tbib_xml_and_empty_posts() {
         let empty = br#"<?xml version="1.0" encoding="UTF-8"?><posts count="0" offset="0"/>"#;
         assert!(parse_xml_booru_posts(empty, "tbib.org").unwrap().is_empty());
 
-        let xml = br#"<?xml version="1.0" encoding="UTF-8"?>
-        <posts count="1" offset="0">
-            <post id="555" file_url="https://tbib.org/images/4902/abc123.jpg" preview_url="https://tbib.org/thumbnails/4902/thumbnail_abc123.jpg" sample_url="https://tbib.org/samples/4902/sample_abc123.jpg" tags="1girl sky" rating="s" score="17" source="https://example.com/1"/>
-        </posts>"#;
+        // Live TBIB XML payload captured from tbib.org (id="29041994", empty score="")
+        let xml = br#"<?xml version="1.0" encoding="UTF-8"?><posts count="311939" offset="0"><post height="3508" score="" file_url="https://tbib.org/images/4908/6f981beae10ef65afa6fdc3f5dc809b2c7b5e2e5.jpg" parent_id="" sample_url="https://tbib.org/samples/4908/sample_6f981beae10ef65afa6fdc3f5dc809b2c7b5e2e5.jpg" sample_width="850" sample_height="1202" preview_url="https://tbib.org/thumbnails/4908/thumbnail_6f981beae10ef65afa6fdc3f5dc809b2c7b5e2e5.jpg" rating="q" tags=" 2girls absurdres bang_dream! yuri " id="29041994" width="2480" change="1796577935" source=""/></posts>"#;
         let posts = parse_xml_booru_posts(xml, "tbib.org").unwrap();
         assert_eq!(posts.len(), 1);
-        assert_eq!(posts[0].directory, "4902");
-        assert_eq!(posts[0].image, "abc123.jpg");
-        assert_eq!(posts[0].score, 17);
-        assert_eq!(posts[0].tags, vec!["1girl", "sky"]);
+        assert_eq!(posts[0].id, 29_041_994);
+        assert_eq!(posts[0].directory, "4908");
+        assert_eq!(
+            posts[0].image,
+            "6f981beae10ef65afa6fdc3f5dc809b2c7b5e2e5.jpg"
+        );
+        assert_eq!(posts[0].rating, "q");
+        assert_eq!(posts[0].score, 0);
+        assert_eq!(
+            posts[0].tags,
+            vec!["2girls", "absurdres", "bang_dream!", "yuri"]
+        );
     }
 }

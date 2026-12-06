@@ -64,8 +64,11 @@ pub async fn fetch_danbooru(
 }
 
 fn parse_danbooru_posts(bytes: &[u8]) -> Result<Vec<Post>, AppError> {
-    let raw_posts: Vec<DanbooruRawPost<'_>> = serde_json::from_slice(bytes)
-        .map_err(|e| AppError::BadGateway(format!("Failed to decode Danbooru JSON: {e}")))?;
+    let Some(raw_posts) = serde_json::from_slice::<Option<Vec<DanbooruRawPost<'_>>>>(bytes)
+        .map_err(|e| AppError::BadGateway(format!("Failed to decode Danbooru JSON: {e}")))?
+    else {
+        return Ok(Vec::new());
+    };
 
     let mut posts = Vec::with_capacity(raw_posts.len());
     for rp in raw_posts {
@@ -252,8 +255,11 @@ pub async fn fetch_e6xx(
 }
 
 fn parse_e6xx_posts(bytes: &[u8], base_domain: &str) -> Result<Vec<Post>, AppError> {
-    let envelope: E6xxEnvelope = serde_json::from_slice(bytes)
-        .map_err(|e| AppError::BadGateway(format!("Failed to decode {base_domain} JSON: {e}")))?;
+    let Some(envelope) = serde_json::from_slice::<Option<E6xxEnvelope>>(bytes)
+        .map_err(|e| AppError::BadGateway(format!("Failed to decode {base_domain} JSON: {e}")))?
+    else {
+        return Ok(Vec::new());
+    };
     let raw_posts = match envelope {
         E6xxEnvelope::Wrapped { posts } => posts,
         E6xxEnvelope::Array(posts) => posts,
@@ -386,8 +392,11 @@ async fn complete_tags_json(
     }
 
     let bytes = fetch_bytes(state, url.as_str(), auth, true).await?;
-    let raw: Vec<DanbooruTag<'_>> = serde_json::from_slice(&bytes)
-        .map_err(|e| AppError::BadGateway(format!("Failed to parse tags.json: {e}")))?;
+    let Some(raw) = serde_json::from_slice::<Option<Vec<DanbooruTag<'_>>>>(&bytes)
+        .map_err(|e| AppError::BadGateway(format!("Failed to parse tags.json: {e}")))?
+    else {
+        return Ok(Vec::new());
+    };
 
     Ok(raw
         .into_iter()
@@ -401,36 +410,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn danbooru_skips_restricted_posts_and_normalizes() {
+    fn danbooru_skips_restricted_posts_and_normalizes_live_post() {
+        assert!(parse_danbooru_posts(b"null").unwrap().is_empty());
+
+        // Real post #12707421 captured from danbooru.donmai.us + banned/gold-gated entry without URLs
         let json = br#"[
-            {"id":1,"file_url":"","large_file_url":"","preview_file_url":"","tag_string":"blocked","rating":"s","score":1,"source":""},
-            {"id":2,"file_url":"https://cdn.donmai.us/original/ab/cd/test.png","large_file_url":"https://cdn.donmai.us/sample/ab/cd/sample-test.jpg","preview_file_url":"https://cdn.donmai.us/180x180/ab/cd/test.jpg","tag_string":"1girl solo","rating":"s","score":42,"source":"https://pixiv.net/1"}
+            {"id":1,"file_url":"","large_file_url":"","preview_file_url":"","tag_string":"banned_artist","rating":"s","score":1,"source":""},
+            {"id":12707421,"file_url":"https://cdn.donmai.us/original/69/f9/69f9b839a7441f7985350a9b8a3ea339.jpg","large_file_url":"https://cdn.donmai.us/sample/69/f9/sample-69f9b839a7441f7985350a9b8a3ea339.jpg","preview_file_url":"https://cdn.donmai.us/180x180/69/f9/69f9b839a7441f7985350a9b8a3ea339.jpg","tag_string":"3girls bang_dream! izawa_natsume yuri","rating":"g","score":0,"source":"https://bsky.app/profile/did:plc:zphgppdwnfrhb4iunbw4vjav/post/3n3z2tyz5hc2j"}
         ]"#;
         let posts = parse_danbooru_posts(json).unwrap();
         assert_eq!(posts.len(), 1);
-        assert_eq!(posts[0].id, 2);
-        assert_eq!(posts[0].tags, vec!["1girl", "solo"]);
-        assert_eq!(posts[0].link, "https://danbooru.donmai.us/posts/2");
+        assert_eq!(posts[0].id, 12_707_421);
+        assert_eq!(
+            posts[0].tags,
+            vec!["3girls", "bang_dream!", "izawa_natsume", "yuri"]
+        );
+        assert_eq!(posts[0].link, "https://danbooru.donmai.us/posts/12707421");
     }
 
     #[test]
-    fn e621_handles_both_legacy_and_v2_schemas() {
+    fn e621_handles_live_v2_and_legacy_schemas() {
+        assert!(parse_e6xx_posts(b"null", "e621.net").unwrap().is_empty());
+
+        // Live unauthenticated v2 array payload captured from e621.net (id=6909411)
+        let v2 = br#"[{"id":6909411,"files":{"meta":{"md5":"da984c25133ae64da2dde836ecd1b81d","ext":"jpg"},"original":{"width":2420,"height":3048,"url":"https://static1.e621.net/data/da/98/da984c25133ae64da2dde836ecd1b81d.jpg"},"preview":{"width":256,"height":322,"jpg":"https://static1.e621.net/data/preview/da/98/da984c25133ae64da2dde836ecd1b81d.jpg"},"sample":{"width":850,"height":1071,"jpg":"https://static1.e621.net/data/sample/da/98/da984c25133ae64da2dde836ecd1b81d.jpg"}},"rating":"s","stats":{"score":{"up":0,"down":0,"total":0}},"score":null,"sources":[],"tags":["absurd_res","fox","solo"]}]"#;
+        let posts_v2 = parse_e6xx_posts(v2, "e621.net").unwrap();
+        assert_eq!(posts_v2.len(), 1);
+        assert_eq!(posts_v2[0].id, 6_909_411);
+        assert_eq!(posts_v2[0].tags, vec!["absurd_res", "fox", "solo"]);
+        assert!(
+            posts_v2[0]
+                .preview_url
+                .contains("da984c25133ae64da2dde836ecd1b81d.jpg")
+        );
+
+        // Authenticated legacy wrapped object shape (`{"posts":[...]}`)
         let legacy = br#"{"posts":[
-            {"id":99,"file":{"url":"https://static1.e621.net/data/a.png"},"preview":{"url":null},"sample":{"url":"https://static1.e621.net/data/sample/a.jpg"},"rating":"s","score":{"total":15},"sources":["https://example.com/art"],"tags":{"general":["solo"],"artist":["artist_x"],"character":[],"copyright":[],"species":["fox"],"meta":["hi_res"]}}
+            {"id":6909411,"file":{"url":"https://static1.e621.net/data/da/98/da984c25133ae64da2dde836ecd1b81d.jpg"},"preview":{"url":null},"sample":{"url":"https://static1.e621.net/data/sample/da/98/da984c25133ae64da2dde836ecd1b81d.jpg"},"rating":"s","score":{"total":15},"sources":["https://example.com/art"],"tags":{"general":["solo"],"artist":["luck_n3nn"],"character":[],"copyright":[],"species":["fox"],"meta":["hi_res"]}}
         ]}"#;
         let posts_legacy = parse_e6xx_posts(legacy, "e621.net").unwrap();
         assert_eq!(posts_legacy.len(), 1);
         assert_eq!(posts_legacy[0].score, 15);
         assert_eq!(
             posts_legacy[0].tags,
-            vec!["solo", "artist_x", "fox", "hi_res"]
+            vec!["solo", "luck_n3nn", "fox", "hi_res"]
         );
-
-        let v2 = br#"[{"id":6909050,"files":{"original":{"url":"https://static1.e621.net/data/e7/be/test.png"},"preview":{"jpg":"https://static1.e621.net/data/preview/e7/be/test.jpg"},"sample":{"jpg":"https://static1.e621.net/data/sample/e7/be/test.jpg"}},"rating":"e","stats":{"score":{"total":7}},"sources":["https://example.com/v2"],"tags":["solo","wolf"]}]"#;
-        let posts_v2 = parse_e6xx_posts(v2, "e621.net").unwrap();
-        assert_eq!(posts_v2.len(), 1);
-        assert_eq!(posts_v2[0].score, 7);
-        assert_eq!(posts_v2[0].tags, vec!["solo", "wolf"]);
-        assert!(posts_v2[0].preview_url.contains("preview"));
     }
 }

@@ -36,7 +36,13 @@ async fn main() {
         return;
     }
 
-    let cfg = Config::load();
+    let cfg = match Config::load() {
+        Ok(c) => c,
+        Err(err) => {
+            eprintln!("Failed to load configuration: {err}");
+            process::exit(1);
+        }
+    };
 
     if cfg.enable_logs {
         let filter =
@@ -53,6 +59,7 @@ async fn main() {
     };
 
     state.metrics.spawn_collector(cfg.malloc_trim);
+    state.cache.spawn_keepalive();
 
     let ip: IpAddr = cfg.host.parse().unwrap_or(IpAddr::from([0, 0, 0, 0]));
     let addr = SocketAddr::from((ip, cfg.port));

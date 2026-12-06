@@ -82,6 +82,7 @@ impl QueryRoot {
     async fn gelbooru(&self) -> ProviderNode {
         ProviderNode(ProviderKind::Gelbooru)
     }
+    #[graphql(name = "rule34")]
     async fn rule34(&self) -> ProviderNode {
         ProviderNode(ProviderKind::Rule34)
     }
@@ -106,9 +107,11 @@ impl QueryRoot {
     async fn konachan_net(&self) -> ProviderNode {
         ProviderNode(ProviderKind::KonachanNet)
     }
+    #[graphql(name = "e621")]
     async fn e621(&self) -> ProviderNode {
         ProviderNode(ProviderKind::E621)
     }
+    #[graphql(name = "e926")]
     async fn e926(&self) -> ProviderNode {
         ProviderNode(ProviderKind::E926)
     }
@@ -215,4 +218,40 @@ pub async fn graphql_playground() -> Html<&'static str> {
 </body>
 </html>"#,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+
+    #[test]
+    fn schema_preserves_exact_provider_and_post_field_names() {
+        let state = AppState::new_for_test(Config::load().unwrap()).unwrap();
+        let sdl = build_schema(state).sdl();
+
+        for field in [
+            "danbooru:",
+            "gelbooru:",
+            "rule34:",
+            "tbib:",
+            "xbooru:",
+            "hypnohub:",
+            "safebooru:",
+            "yandere:",
+            "konachan_com:",
+            "konachan_net:",
+            "e621:",
+            "e926:",
+            "furbooru:",
+            "derpibooru:",
+            "realbooru:",
+            "matoi_file_url:",
+        ] {
+            assert!(sdl.contains(field), "missing GraphQL field {field} in SDL");
+        }
+        assert!(!sdl.contains("rule_34:"));
+        assert!(!sdl.contains("e_621:"));
+        assert!(!sdl.contains("e_926:"));
+    }
 }

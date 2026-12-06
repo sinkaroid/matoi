@@ -119,7 +119,7 @@ mod tests {
             enable_logs: false,
             enable_graphql: true,
             api_key: "test-key-secret".to_owned(),
-            redis_url: "redis://127.0.0.1:63999".to_owned(), // intentionally unreachable -> moka fallback
+            redis_url: "redis://127.0.0.1:63999".to_owned(), // dummy URL for offline router test
             redis_expire_cache: Duration::from_secs(60),
             post_rest_return_limit: 100,
             flaresolverr_url: String::new(),
@@ -137,12 +137,16 @@ mod tests {
             rule34_api_key: String::new(),
             insecure_tls: false,
             malloc_trim: false,
+            proxy_url: None,
+            proxy_media: false,
+            upstream_connect_timeout: Duration::from_secs(10),
+            upstream_timeout: Duration::from_secs(30),
         }
     }
 
     #[tokio::test]
     async fn router_auth_metrics_swagger_and_ssrf_guards() {
-        let state = AppState::new(test_config()).await.unwrap();
+        let state = AppState::new_for_test(test_config()).unwrap();
         let app = build_router(state);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();

@@ -109,10 +109,7 @@ async fn get_server_location(state: &AppState) -> String {
 
 async fn fetch_geolocation(state: &AppState) -> String {
     let Ok(resp) = state
-        .http
-        .get("https://ipwho.is")
-        .timeout(Duration::from_secs(3))
-        .send()
+        .send_with_direct_fallback(|c| c.get("https://ipwho.is").timeout(Duration::from_secs(3)))
         .await
     else {
         return "Unknown".to_owned();

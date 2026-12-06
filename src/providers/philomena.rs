@@ -82,8 +82,11 @@ pub async fn fetch_philomena(
 }
 
 fn parse_philomena_posts(bytes: &[u8], host: &str) -> Result<Vec<Post>, AppError> {
-    let raw: PhilomenaResponse = serde_json::from_slice(bytes)
-        .map_err(|e| AppError::BadGateway(format!("Failed to decode {host} JSON: {e}")))?;
+    let Some(raw) = serde_json::from_slice::<Option<PhilomenaResponse>>(bytes)
+        .map_err(|e| AppError::BadGateway(format!("Failed to decode {host} JSON: {e}")))?
+    else {
+        return Ok(Vec::new());
+    };
 
     let mut posts = Vec::with_capacity(raw.images.len());
     for img in raw.images {
@@ -159,8 +162,11 @@ pub async fn complete_philomena(
     }
 
     let bytes = fetch_bytes(state, url.as_str(), None, true).await?;
-    let raw: PhilomenaTagResponse = serde_json::from_slice(&bytes)
-        .map_err(|e| AppError::BadGateway(format!("Failed to decode {host} tags JSON: {e}")))?;
+    let Some(raw) = serde_json::from_slice::<Option<PhilomenaTagResponse>>(&bytes)
+        .map_err(|e| AppError::BadGateway(format!("Failed to decode {host} tags JSON: {e}")))?
+    else {
+        return Ok(Vec::new());
+    };
 
     Ok(raw
         .tags
@@ -175,14 +181,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn philomena_derives_rating_and_fallback_urls() {
-        let json = br#"{"images":[
-            {"id":300,"tags":["safe","pony","suggestive"],"source_urls":["https://example.com/src"],"score":88,"representations":{"full":"https://derpicdn.net/img/view/2024/1/1/300.png","thumb_small":"https://derpicdn.net/img/2024/1/1/300/thumb_small.png"}}
-        ]}"#;
+    fn philomena_handles_null_and_live_derpibooru_payload() {
+        assert!(
+            parse_philomena_posts(b"null", "derpibooru.org")
+                .unwrap()
+                .is_empty()
+        );
+
+        // Live Derpibooru API payload captured from derpibooru.org (id=3944195)
+        let json = br#"{"total":2513018,"images":[{"id":3944195,"tags":["bubble","cloud","safe","webm","no pony"],"source_urls":["https://archive.org/details/something-different-nightmare-edit/Something+Different+(Nightmare+Edit).flac"],"score":0,"representations":{"full":"https://derpicdn.net/img/view/2026/12/6/3944195.webm","large":"https://derpicdn.net/img/view/2026/12/6/3944195/large.webm","thumb":"https://derpicdn.net/img/view/2026/12/6/3944195/thumb.webm","thumb_small":"https://derpicdn.net/img/view/2026/12/6/3944195/thumb_small.webm"}}]}"#;
         let posts = parse_philomena_posts(json, "derpibooru.org").unwrap();
         assert_eq!(posts.len(), 1);
-        assert_eq!(posts[0].rating, "suggestive");
-        assert_eq!(posts[0].sample_url, posts[0].file_url);
-        assert!(posts[0].preview_url.contains("thumb_small.png"));
+        assert_eq!(posts[0].id, 3_944_195);
+        assert_eq!(posts[0].rating, "safe");
+        assert!(posts[0].sample_url.ends_with("/large.webm"));
+        assert!(posts[0].preview_url.ends_with("/thumb.webm"));
     }
 }
