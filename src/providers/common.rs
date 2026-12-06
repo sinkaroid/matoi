@@ -47,20 +47,20 @@ pub async fn fetch_bytes(
     basic_auth: Option<(&str, &str)>,
     accept_json: bool,
 ) -> Result<Bytes, AppError> {
-    let mut req = state.http.get(target_url).timeout(Duration::from_secs(15));
-
-    if !state.cfg.user_agent.is_empty() {
-        req = req.header(header::USER_AGENT, &state.cfg.user_agent);
-    }
-    if accept_json {
-        req = req.header(header::ACCEPT, "application/json");
-    }
-    if let Some((user, pass)) = basic_auth {
-        req = req.basic_auth(user, Some(pass));
-    }
-
-    let resp = req
-        .send()
+    let resp = state
+        .send_with_direct_fallback(|client| {
+            let mut req = client.get(target_url).timeout(Duration::from_secs(15));
+            if !state.cfg.user_agent.is_empty() {
+                req = req.header(header::USER_AGENT, &state.cfg.user_agent);
+            }
+            if accept_json {
+                req = req.header(header::ACCEPT, "application/json");
+            }
+            if let Some((user, pass)) = basic_auth {
+                req = req.basic_auth(user, Some(pass));
+            }
+            req
+        })
         .await
         .map_err(|e| AppError::BadGateway(format!("Upstream request failed: {e}")))?;
 
@@ -341,36 +341,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn eiyuu_double_decoding_and_pruning_fallback() {
-        let html = concat!(
+    fn eiyuu_parses_real_tbib_and_yandere_highlightable_tables() {
+        // Trimmed live HTML captured from tbib.org tag search (`<form>`, `table.highlightable`, `#paginator`, beacon script)
+        let tbib_html = concat!(
             "<html><head><title>Tags</title></head><body>",
-            "<div class='nav'>Noise</div>",
-            "<table class=\"highlightable\"><tbody>",
-            "<tr><td>1200</td><td><a href=\"index.php?page=post&amp;s=list&amp;tags=jeanne_d%27arc_%28fate%29\">jeanne</a></td></tr>",
-            "<tr><td>450</td><td><a href=\"index.php?page=post&amp;s=list&amp;tags=blue+eyes\">blue eyes</a></td></tr>",
-            "</tbody></table>",
-            "<div id='footer'>Tracker bloat</div></body></html>"
+            "<div><form><table><tbody><tr><td><select><option value=\"index_count\">Total Count</option></select></td></tr></tbody></table></form></div>",
+            "<table class=\"highlightable\" width=\"100%\"><tr style=\"background: #006ffa;\"><th width=\"8%\">Posts</th><th width=\"45%\">Name</th><th width=\"47%\">Type</th></tr>",
+            "<tr><td>10069</td><td><span class=\"tag-type-general\"><a href=\"index.php?page=post&amp;s=list&amp;tags=jeanne_d%27arc_alter_%28fate%29\">jeanne_d'arc_alter_(fate)</a></span></td><td>general (<a href=\"index.php?page=tags&amp;s=edit&amp;tag=jeanne_d%27arc_alter_%28fate%29\">edit</a>)</td></tr>",
+            "</table><div id=\"paginator\"><div class=\"pagination\"></div></div>",
+            "<script type=\"module\" src=\"https://static.cloudflareinsights.com/beacon.min.js\"></script></body></html>"
         );
 
-        let pruned = slice_highlightable_table(html);
-        assert!(pruned.len() < html.len());
-        assert!(!pruned.contains("Tracker bloat"));
+        let pruned = slice_highlightable_table(tbib_html);
+        assert!(pruned.len() < tbib_html.len());
+        assert!(!pruned.contains("cloudflareinsights"));
 
-        let tags = parse_eiyuu_tags(html, EiyuuTableMode::GelbooruFamily);
-        assert_eq!(tags, vec!["jeanne_d'arc_(fate)", "blue eyes"]);
+        let tags = parse_eiyuu_tags(tbib_html, EiyuuTableMode::GelbooruFamily);
+        assert_eq!(tags, vec!["jeanne_d'arc_alter_(fate)"]);
 
-        // Test Moebooru table mode with preceding form table (positive extraction + negative severance)
-        let moe_html = concat!(
-            "<html><body><table class=\"form\"><tr><td>Noise Form</td></tr></table>",
-            "<table class=\"highlightable\"><tbody>",
-            "<tr><td>100</td><td><a href=\"/post?tags=hatsune_miku%21\">hatsune_miku!</a></td></tr>",
-            "</tbody></table><div class='footer'>ads</div></body></html>"
+        // Trimmed live HTML captured from yande.re (`/wiki/show` anchor alongside `/post?tags=` + `#paginator`)
+        let yandere_html = concat!(
+            "<html><body><div><form><table><tfoot><tr><td><input type=\"submit\" /></td></tr></tfoot></table></form></div>",
+            "<table width=\"100%\" class=\"highlightable\"><tbody><tr class=\"even\">",
+            "<td align=\"right\">3380</td>",
+            "<td class=\"tag-type-character\"><a href=\"/wiki/show?title=jeanne_d%27arc\">?</a> <a href=\"/post?tags=jeanne_d%27arc\">jeanne_d&#39;arc</a></td>",
+            "<td>character</td><td width=\"60px\"><a href=\"/tag/edit/78048\">Edit</a></td>",
+            "</tr></tbody></table>",
+            "<div id=\"paginator\"><div class=\"pagination\"><a href=\"/tag?page=2\">2</a></div></div></body></html>"
         );
-        let moe_pruned = slice_highlightable_table(moe_html);
-        assert!(moe_pruned.len() < moe_html.len());
-        assert!(!moe_pruned.contains("Noise Form"));
-        assert!(!moe_pruned.contains("ads"));
-        let moe_tags = parse_eiyuu_tags(moe_html, EiyuuTableMode::MoebooruFamily);
-        assert_eq!(moe_tags, vec!["hatsune_miku!"]);
+        let moe_pruned = slice_highlightable_table(yandere_html);
+        assert!(moe_pruned.len() < yandere_html.len());
+        assert!(!moe_pruned.contains("page=2"));
+        let moe_tags = parse_eiyuu_tags(yandere_html, EiyuuTableMode::MoebooruFamily);
+        assert_eq!(moe_tags, vec!["jeanne_d'arc"]);
     }
 }

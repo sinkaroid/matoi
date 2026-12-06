@@ -101,18 +101,17 @@ async fn fetch_upstream_media(
     target_url: &str,
     req_headers: &HeaderMap,
 ) -> Result<reqwest::Response, AppError> {
-    let mut req = state.http.get(target_url);
-
-    if !state.cfg.user_agent.is_empty() {
-        req = req.header(header::USER_AGENT, &state.cfg.user_agent);
-    }
-    if let Some(referer) = provider.media_referer() {
-        req = req.header(header::REFERER, referer);
-    }
-    req = forward_client_cache_and_range(req_headers, req);
-
-    let resp = req
-        .send()
+    let resp = state
+        .send_direct_with_proxy_fallback(|client| {
+            let mut req = client.get(target_url);
+            if !state.cfg.user_agent.is_empty() {
+                req = req.header(header::USER_AGENT, &state.cfg.user_agent);
+            }
+            if let Some(referer) = provider.media_referer() {
+                req = req.header(header::REFERER, referer);
+            }
+            forward_client_cache_and_range(req_headers, req)
+        })
         .await
         .map_err(|_| AppError::BadGateway("Failed to fetch media from upstream".to_owned()))?;
 
@@ -137,14 +136,17 @@ async fn fetch_realbooru_with_fallback(
 ) -> Result<reqwest::Response, AppError> {
     let candidates = build_realbooru_candidates(parsed);
     for candidate_url in candidates {
-        let mut req = state.http.get(&candidate_url);
-        if !state.cfg.user_agent.is_empty() {
-            req = req.header(header::USER_AGENT, &state.cfg.user_agent);
-        }
-        req = req.header(header::REFERER, "https://realbooru.com/");
-        req = forward_client_cache_and_range(req_headers, req);
-
-        if let Ok(resp) = req.send().await {
+        if let Ok(resp) = state
+            .send_direct_with_proxy_fallback(|client| {
+                let mut req = client.get(&candidate_url);
+                if !state.cfg.user_agent.is_empty() {
+                    req = req.header(header::USER_AGENT, &state.cfg.user_agent);
+                }
+                req = req.header(header::REFERER, "https://realbooru.com/");
+                forward_client_cache_and_range(req_headers, req)
+            })
+            .await
+        {
             let status = resp.status();
             if status == reqwest::StatusCode::OK
                 || status == reqwest::StatusCode::PARTIAL_CONTENT

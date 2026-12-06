@@ -144,8 +144,11 @@ pub async fn complete_realbooru(state: &AppState, query: &str) -> Result<Vec<Str
     }
 
     let bytes = fetch_bytes(state, url.as_str(), None, true).await?;
-    let raw: Vec<String> = serde_json::from_slice(&bytes)
-        .map_err(|e| AppError::BadGateway(format!("Failed to decode Realbooru tags JSON: {e}")))?;
+    let Some(raw) = serde_json::from_slice::<Option<Vec<String>>>(&bytes)
+        .map_err(|e| AppError::BadGateway(format!("Failed to decode Realbooru tags JSON: {e}")))?
+    else {
+        return Ok(Vec::new());
+    };
 
     Ok(raw.iter().map(|s| unescape_eiyuu_tag(s)).collect())
 }
@@ -155,40 +158,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn realbooru_parses_thumb_dom_and_prunes_paginator() {
+    fn realbooru_parses_live_gallery_dom_and_prunes_paginator() {
+        // Trimmed live HTML captured from realbooru.com (post id=1019024 + ad sibling before #paginator)
         let html = concat!(
             "<html><head><title>Realbooru</title></head><body>",
-            "<div class=\"col thumb\" id=\"s912345\">",
-            "<a id=\"p912345\" href=\"index.php?page=post&s=view&id=912345\">",
-            "<img src=\"https://realbooru.com/thumbnails/aa/bb/thumbnail_hash99.jpg\" title=\"tag one, tag two\" />",
-            "</a></div>",
-            "<div id=\"paginator\"><span>footer ads</span></div></body></html>"
+            "<div class=\"items\" style=\"padding: 5px; margin-bottom: 15px; text-align:center;\">",
+            "<div class=\"col thumb\" id=\"s1019024\"><a id=\"p1019024\" href=\"https://realbooru.com/index.php?page=post&amp;s=view&amp;id=1019024\">",
+            "<img src=\"https://realbooru.com/thumbnails/03/6f/thumbnail_036ffb2d8cf7150a49385c5f663d91d8.jpg\" title=\"3females, 3girls, big breasts, lesbian\" />",
+            "</a></div></div>",
+            "<div data-cl-spot=\"2072296\" style=\"display: inline; width: 300px; height: 250px; padding: 10px;\"></div>",
+            "<div id=\"paginator\"><div class=\"pagination\"><b>1</b> <a href=\"?page=post&amp;s=list&amp;tags=yuri&amp;pid=42\">2</a></div></div></body></html>"
         );
         let pruned = slice_realbooru_gallery(html);
         assert!(pruned.len() < html.len());
-        assert!(!pruned.contains("footer ads"));
+        assert!(!pruned.contains("pid=42"));
 
         let posts = parse_realbooru_html(html);
         assert_eq!(posts.len(), 1);
-        assert_eq!(posts[0].id, 912_345);
-        assert_eq!(posts[0].directory, "aa/bb");
-        assert_eq!(posts[0].image, "hash99.jpg");
+        assert_eq!(posts[0].id, 1_019_024);
+        assert_eq!(posts[0].directory, "03/6f");
+        assert_eq!(posts[0].image, "036ffb2d8cf7150a49385c5f663d91d8.jpg");
         assert_eq!(
             posts[0].file_url,
-            "https://realbooru.com/images/aa/bb/hash99.jpg"
+            "https://realbooru.com/images/03/6f/036ffb2d8cf7150a49385c5f663d91d8.jpg"
         );
-        assert_eq!(posts[0].tags, vec!["tag_one", "tag_two"]);
-        // Adaptive fallback test: page lacking paginator marker or extra wrapper still extracts posts
-        let fallback_html = concat!(
-            "<html><body><section class=\"content\">",
-            "<div class=\"col thumb\" id=\"s777\" data-tags=\"1girl\">",
-            "<a href=\"index.php?page=post&s=view&id=777\">",
-            "<img src=\"https://realbooru.com/thumbnails/11/22/thumbnail_xyz.png\" title=\"blue sky\" />",
-            "</a></div></section></body></html>"
+        assert_eq!(
+            posts[0].tags,
+            vec!["3females", "3girls", "big_breasts", "lesbian"]
         );
-        let fallback_posts = parse_realbooru_html(fallback_html);
+
+        // Adaptive fallback test: sparse search page where #paginator is absent still extracts posts
+        let sparse_html = concat!(
+            "<html><body><div class=\"items\">",
+            "<div class=\"col thumb\" id=\"s1019024\"><a id=\"p1019024\" href=\"https://realbooru.com/index.php?page=post&amp;s=view&amp;id=1019024\">",
+            "<img src=\"https://realbooru.com/thumbnails/03/6f/thumbnail_036ffb2d8cf7150a49385c5f663d91d8.jpg\" title=\"lesbian, yuri\" />",
+            "</a></div></div></body></html>"
+        );
+        let fallback_posts = parse_realbooru_html(sparse_html);
         assert_eq!(fallback_posts.len(), 1);
-        assert_eq!(fallback_posts[0].id, 777);
-        assert_eq!(fallback_posts[0].tags, vec!["blue_sky"]);
+        assert_eq!(fallback_posts[0].id, 1_019_024);
+        assert_eq!(fallback_posts[0].tags, vec!["lesbian", "yuri"]);
     }
 }

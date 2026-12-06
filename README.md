@@ -135,10 +135,10 @@ Client → Axum Router → Auth Middleware → Handler / GraphQL → Provider �
 
 ## Prerequisites
 
-> **Redis is optional (recommended for multi-instance deployments).** When `MATOI_REDIS_URL` is unreachable or unset, Matoi automatically degrades to a bounded in-memory `moka` cache without crashing.
+> **Redis is required at startup** and fails fast if `MATOI_REDIS_URL` is unreachable or misconfigured.
 
-- Rust 1.85+ (2024 Edition)
-- Redis (optional)
+- Rust 1.98+ (2024 Edition)
+- Redis (required)
   - You can use `docker pull ghcr.io/sinkaroid/matoi-redis:latest` for full control.
   - If just small usage or experimenting, You can get [redis.io/try-free](https://redis.io/try-free/) for demo and free tier available.
 
@@ -150,6 +150,8 @@ Adjust port and your env file first.
 docker pull ghcr.io/sinkaroid/matoi:latest
 docker run -p 3000:3000 --env-file .env ghcr.io/sinkaroid/matoi:latest
 ```
+
+Optional upstream proxy (`-e PROXY_URL='http://user:pass@proxy.example.com:45050'` or `socks5h://...`) routes upstream booru and media proxy requests without a host-wide VPN.
 
 Optional low-memory deploy-time tuning (native Tokio and glibc defaults are preserved out-of-the-box):
 
@@ -195,15 +197,19 @@ All configuration is via environment variables or a `.env` file. See [`.env.sche
 | `MATOI_HOST`                           | `0.0.0.0`                | No       | Bind address (`127.0.0.1` for local dev)   |
 | `MATOI_PORT`                           | `3000`                   | No       | Server port                                |
 | `MATOI_GRAPHQL`                        | `false`                  | No       | Enable GraphQL endpoint                    |
-| `MATOI_REDIS_URL`                      | `redis://localhost:6379` | No       | Redis URL (falls back to `moka` in-memory) |
+| `MATOI_REDIS_URL`                      | `redis://localhost:6379` | **Yes**  | Redis URL (verified on startup)            |
 | `MATOI_REDIS_EXPIRE_CACHE`             | `5`                      | No       | Cache TTL in minutes                       |
 | `MATOI_API_KEY`                        | `""`                     | No       | API key for protected routes               |
 | `MATOI_USER_AGENT`                     | `matoi/{version}`        | No       | Upstream User-Agent                        |
 | `MATOI_RESOLVER_URL`                   | `""`                     | No       | External base URL for media proxy          |
 | `MATOI_ENABLE_LOGS`                    | `false`                  | No       | Enable request logging                     |
 | `MATOI_POST_REST_RETURN_LIMIT`         | `100`                    | No       | Max posts per page                         |
-| `MATOI_FLARESOLVERR_URL`               | `""`                     | No       | FlareSolverr endpoint                      |
+| `MATOI_FLARESOLVERR_URL`               | `""`                     | No       | FlareSolverr endpoint (bypasses proxy)     |
 | `MATOI_INSECURE_TLS`                   | `false`                  | No       | Skip TLS verification for upstream boorus  |
+| `PROXY_URL` (`MATOI_PROXY_URL`)        | `""`                     | No       | Upstream HTTP/HTTPS/SOCKS5/SOCKS5H proxy   |
+| `PROXY_MEDIA`                          | `false`                  | No       | Force `/api/*/media` proxy-first routing   |
+| `UPSTREAM_CONNECT_TIMEOUT_SECS`        | `10`                     | No       | Upstream TCP connect timeout in seconds    |
+| `UPSTREAM_TIMEOUT_SECS`                | `30`                     | No       | Upstream read timeout in seconds           |
 | `MALLOC_TRIM`                          | `false`                  | No       | Opt-in periodic glibc `malloc_trim(0)`     |
 | `DANBOORU_API_ID` / `DANBOORU_API_KEY` | `""`                     | No       | Danbooru credentials                       |
 | `GELBOORU_API_ID` / `GELBOORU_API_KEY` | `""`                     | **Yes**  | Gelbooru credentials                       |
@@ -446,6 +452,26 @@ docker pull ghcr.io/sinkaroid/matoi-flaresolverr:latest
 ```
 
 The custom image bundles a Rust memory monitoring sidecar (`memapi`) that reads the Linux `/proc` filesystem to calculate exact RSS of the FlareSolverr process tree — more accurate than cgroup-based metrics. See [`services/flaresolverr/`](./services/flaresolverr) for implementation details.
+
+## Proxy support
+
+> [!TIP]
+> Upstream boorus or media CDNs may rate-limit or block datacenter/ISP IPs. `PROXY_URL` is **optional** — omit it for direct connections, or set it to route all upstream booru API calls, HTML scrapes, streaming media proxy requests, and the `GET /` exit-IP check through an HTTP/HTTPS or SOCKS5 proxy without a host-wide VPN.
+
+- **Protocol-agnostic single URL**: Supports `http://`, `https://`, `socks5://`, and `socks5h://` (`socks5h://` resolves target hostnames on the proxy side, useful when local DNS blocks upstream domains).
+- **Adaptive fallback to direct HTTP**: If `PROXY_URL` goes unreachable, times out, or returns `407` at runtime, API/scrape requests automatically fall back to direct HTTP with a 60s cooldown (avoiding repeated timeouts while down) and resume proxy routing once it recovers.
+- **Direct-first media streaming**: `/api/*/media` connects directly (`Server -> CDN`) by default for lowest mobile image latency and zero proxy bandwidth waste, falling back to `PROXY_URL` only if direct CDN access fails (`403`/`451`/`503` or connection error). Set `PROXY_MEDIA=true` to route media proxy-first.
+- **Sidecar isolation**: Loopback addresses (`localhost`, `127.0.0.1`, `::1`) and the configured `MATOI_FLARESOLVERR_URL` host automatically bypass `PROXY_URL` so local/container FlareSolverr instances stay reachable.
+- **Credential masking**: Startup logs mask embedded passwords (`http://***:***@proxy.example.com:45050`), and invalid proxy schemes/URLs fail fast at startup.
+- **Built-in exit check & timeouts**: `GET /` resolves location via `ipwho.is` through the same HTTP client (showing the proxy exit location in `server`). Tune `UPSTREAM_CONNECT_TIMEOUT_SECS` (default `10`) and `UPSTREAM_TIMEOUT_SECS` (default `30`) if your proxy has higher latency.
+
+```env
+# HTTP / HTTPS proxy
+PROXY_URL=http://user:pass@proxy.example.com:45050
+
+# SOCKS5 with remote DNS resolution (or local Cloudflare WARP proxy on port 40000)
+PROXY_URL=socks5h://127.0.0.1:40000
+```
 
 ## Eiyuu query completion
 

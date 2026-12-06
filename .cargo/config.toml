@@ -1,7 +1,21 @@
 [alias]
 dev = "run"
+build-rel = ["build", "--release", "--locked", "--bin", "matoi"]
 prod = ["run", "--release", "--locked", "--bin", "matoi"]
 lint = ["clippy", "--all-targets", "--", "-D", "warnings"]
 fmt-check = ["fmt", "--check"]
 docs-gen = ["run", "--bin", "docs_gen"]
 ver = ["run", "--quiet", "--bin", "matoi", "--", "--version"]
+
+
+flush-cache = ["test", "--test", "live", "flush_cache", "--", "--ignored", "--nocapture"]
+test-matoi = ["test", "--test", "live", "test_matoi", "--", "--ignored", "--nocapture"]
+test-goquery = ["test", "--test", "live", "test_goquery", "--", "--ignored", "--nocapture"]
+test-danbooru = ["test", "--test", "live", "test_danbooru", "--", "--ignored", "--nocapture"]
+test-e621 = ["test", "--test", "live", "test_e621", "--", "--ignored", "--nocapture"]
+test-e926 = ["test", "--test", "live", "test_e926", "--", "--ignored", "--nocapture"]
+test-furbooru = ["test", "--test", "live", "test_furbooru", "--", "--ignored", "--nocapture"]
+test-derpibooru = ["test", "--test", "live", "test_derpibooru", "--", "--ignored", "--nocapture"]
+test-realbooru = ["test", "--test", "live", "test_realbooru", "--", "--ignored", "--nocapture"]
+test-konachan-net = ["test", "--test", "live", "test_konachan_net", "--", "--ignored", "--nocapture"]
+test-rule34 = ["test", "--test", "live", "test_rule34", "--", "--ignored", "--nocapture"]
