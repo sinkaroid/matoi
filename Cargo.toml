@@ -1,6 +1,6 @@
 [package]
 name = "matoi"
-version = "15.7.0-alpha"
+version = "15.8.0-alpha"
 edition = "2024"
 default-run = "matoi"
 description = "Unified REST + GraphQL API gateway for booru imageboards"
