@@ -1,0 +1,7 @@
+[alias]
+dev = "run"
+prod = ["run", "--release", "--locked", "--bin", "matoi"]
+lint = ["clippy", "--all-targets", "--", "-D", "warnings"]
+fmt-check = ["fmt", "--check"]
+docs-gen = ["run", "--bin", "docs_gen"]
+ver = ["run", "--quiet", "--bin", "matoi", "--", "--version"]
