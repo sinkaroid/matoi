@@ -1,17 +1,16 @@
-# Stage 1: Build the hyper-lightweight Go memory API
-FROM golang:1.22-alpine AS builder
+# Stage 1: Build the hyper-lightweight Rust memory API
+FROM rust:1.98-alpine AS builder
+RUN apk add --no-cache musl-dev gcc
 WORKDIR /app
 COPY memapi/ .
-# Initialize go module since we are compiling a directory package
-RUN go mod init memapi
-# Compile to a static binary without debug info to make it tiny (~2MB)
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o memapi .
+# Compile as a fully static musl binary for portability inside FlareSolverr
+RUN RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked
 
 # Stage 2: FlareSolverr
 FROM ghcr.io/flaresolverr/flaresolverr:latest
 
-# Copy the compiled Go binary
-COPY --from=builder /app/memapi /app/memapi
+# Copy the compiled Rust binary
+COPY --from=builder /app/target/release/memapi /app/memapi
 
 # Environment variables to optimize for Matoi
 ENV LOG_LEVEL=info
@@ -21,6 +20,4 @@ ENV HEADLESS=true
 # Expose standard FlareSolverr port and our new Memory API port
 EXPOSE 8191 8192
 
-# Run the Go memory API in the background, then execute the original FlareSolverr entrypoint
-# The official image uses ENTRYPOINT ["/usr/bin/dumb-init", "--"]
 CMD ["sh", "-c", "/app/memapi & exec /usr/local/bin/python -u /app/flaresolverr.py"]
