@@ -402,12 +402,22 @@ Matoi exposes native Prometheus metrics at `GET /metrics` (publicly accessible, 
 
 | Metric                          | Type      | Description                                          |
 | ------------------------------- | --------- | ---------------------------------------------------- |
+| `process_resident_set_size_bytes` | Gauge   | Resident Set Size (physical RAM used by process)     |
+| `process_virtual_memory_bytes`  | Gauge     | Virtual memory size of process                       |
+| `process_start_time_seconds`    | Gauge     | Process start time since Unix epoch                  |
+| `process_uptime_seconds`        | Gauge     | Process uptime in seconds                            |
+| `process_cpu_seconds_total`     | Counter   | Accumulated CPU time spent                           |
+| `process_disk_read_bytes_total` | Counter   | Total disk read bytes                                |
+| `process_disk_written_bytes_total` | Counter | Total disk written bytes                            |
+| `eventloop_lag_seconds`         | Gauge     | Measured Tokio scheduler delay in seconds            |
+| `system_total_memory_bytes`     | Gauge     | Total physical system memory                         |
+| `system_used_memory_bytes`      | Gauge     | Used physical system memory                          |
+| `system_free_memory_bytes`      | Gauge     | Free physical system memory                          |
+| `tokio_worker_threads`          | Gauge     | Number of Tokio worker threads                       |
+| `tokio_global_queue_depth`      | Gauge     | Global Tokio scheduler task queue depth              |
+| `http_requests_in_flight`       | Gauge     | Currently active in-flight requests                  |
 | `http_requests_total`           | Counter   | Total HTTP requests by status code, method, and path |
 | `http_request_duration_seconds` | Histogram | Request latency distribution                         |
-| `http_requests_in_flight`       | Gauge     | Currently active in-flight requests                  |
-| `process_resident_set_size_bytes` | Gauge   | Resident memory size in bytes (Linux `/proc/self/statm`) |
-| `eventloop_lag_seconds`         | Gauge     | Tokio scheduler timer lag in seconds                 |
-| `process_uptime_seconds`        | Gauge     | Process uptime in seconds                            |
 
 Metrics are collected by [`src/middleware.rs`](./src/middleware.rs) and exported via [`src/metrics.rs`](./src/metrics.rs).
 
@@ -435,7 +445,7 @@ A custom Docker image with memory monitoring is provided:
 docker pull ghcr.io/sinkaroid/matoi-flaresolverr:latest
 ```
 
-The custom image bundles a Go memory monitoring sidecar (`memapi`) that reads the Linux `/proc` filesystem to calculate exact RSS of the FlareSolverr process tree — more accurate than cgroup-based metrics. See [`flaresolverr/`](./flaresolverr) for implementation details.
+The custom image bundles a Go memory monitoring sidecar (`memapi`) that reads the Linux `/proc` filesystem to calculate exact RSS of the FlareSolverr process tree — more accurate than cgroup-based metrics. See [`services/flaresolverr/`](./services/flaresolverr) for implementation details.
 
 ## Eiyuu query completion
 

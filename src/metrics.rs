@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const HISTOGRAM_BUCKETS: [f64; 11] = [
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
@@ -46,7 +46,15 @@ impl HistogramSeries {
 }
 
 pub struct Metrics {
-    start_time: Instant,
+    start_instant: Instant,
+    start_epoch_secs: u64,
+    rss_bytes: AtomicU64,
+    vsz_bytes: AtomicU64,
+    cpu_micros: AtomicU64,
+    disk_read_bytes: AtomicU64,
+    disk_written_bytes: AtomicU64,
+    system_total_mem: AtomicU64,
+    system_used_mem: AtomicU64,
     eventloop_lag_nanos: AtomicU64,
     in_flight: Mutex<HashMap<String, AtomicI64>>,
     totals: Mutex<HashMap<MetricKey, AtomicU64>>,
@@ -55,17 +63,103 @@ pub struct Metrics {
 
 impl Metrics {
     pub fn new() -> Self {
-        Self {
-            start_time: Instant::now(),
+        let start_epoch_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+
+        let metrics = Self {
+            start_instant: Instant::now(),
+            start_epoch_secs,
+            rss_bytes: AtomicU64::new(0),
+            vsz_bytes: AtomicU64::new(0),
+            cpu_micros: AtomicU64::new(0),
+            disk_read_bytes: AtomicU64::new(0),
+            disk_written_bytes: AtomicU64::new(0),
+            system_total_mem: AtomicU64::new(0),
+            system_used_mem: AtomicU64::new(0),
             eventloop_lag_nanos: AtomicU64::new(0),
             in_flight: Mutex::new(HashMap::new()),
             totals: Mutex::new(HashMap::new()),
             histograms: Mutex::new(HashMap::new()),
+        };
+
+        // Populate initial RSS/VSZ/system memory immediately on boot
+        let mut sys = sysinfo::System::new();
+        let pid = sysinfo::Pid::from_u32(std::process::id());
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), false);
+        sys.refresh_memory();
+        metrics.store_sysinfo_snapshot(&sys, pid);
+        metrics
+    }
+
+    fn store_sysinfo_snapshot(&self, sys: &sysinfo::System, pid: sysinfo::Pid) {
+        self.system_total_mem
+            .store(sys.total_memory(), Ordering::Relaxed);
+        self.system_used_mem
+            .store(sys.used_memory(), Ordering::Relaxed);
+        if let Some(proc_info) = sys.process(pid) {
+            self.rss_bytes.store(proc_info.memory(), Ordering::Relaxed);
+            self.vsz_bytes
+                .store(proc_info.virtual_memory(), Ordering::Relaxed);
+            let disk = proc_info.disk_usage();
+            self.disk_read_bytes
+                .fetch_add(disk.read_bytes, Ordering::Relaxed);
+            self.disk_written_bytes
+                .fetch_add(disk.written_bytes, Ordering::Relaxed);
         }
     }
 
-    pub fn set_eventloop_lag_nanos(&self, nanos: u64) {
-        self.eventloop_lag_nanos.store(nanos, Ordering::Relaxed);
+    pub fn spawn_collector(self: &std::sync::Arc<Self>, malloc_trim: bool) {
+        let metrics = std::sync::Arc::clone(self);
+        tokio::spawn(async move {
+            let mut sys = sysinfo::System::new();
+            let pid = sysinfo::Pid::from_u32(std::process::id());
+            let mut accumulated_cpu_secs = 0.0_f64;
+            let mut interval = tokio::time::interval(Duration::from_secs(15));
+            interval.tick().await; // skip immediate first tick
+
+            loop {
+                interval.tick().await;
+
+                // 1. Measure Tokio scheduler lag
+                let lag_start = Instant::now();
+                let lag_metrics = std::sync::Arc::clone(&metrics);
+                tokio::spawn(async move {
+                    let nanos = u64::try_from(lag_start.elapsed().as_nanos()).unwrap_or(u64::MAX);
+                    lag_metrics
+                        .eventloop_lag_nanos
+                        .store(nanos, Ordering::Relaxed);
+                });
+
+                // 2. Opt-in Linux glibc heap trimming offloaded to blocking pool
+                #[cfg(all(target_os = "linux", target_env = "gnu"))]
+                if malloc_trim {
+                    let _ = tokio::task::spawn_blocking(trim_glibc_heap).await;
+                }
+                #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+                let _ = malloc_trim;
+
+                // 3. Refresh only current PID + physical memory stats
+                sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), false);
+                sys.refresh_memory();
+                metrics.store_sysinfo_snapshot(&sys, pid);
+
+                if let Some(proc_info) = sys.process(pid) {
+                    let cpu_pct = f64::from(proc_info.cpu_usage());
+                    accumulated_cpu_secs += (cpu_pct / 100.0) * 15.0;
+                    let micros = (accumulated_cpu_secs * 1_000_000.0) as u64;
+                    metrics.cpu_micros.store(micros, Ordering::Relaxed);
+                }
+            }
+        });
+    }
+
+    pub fn rss_and_vsz_bytes(&self) -> (u64, u64) {
+        (
+            self.rss_bytes.load(Ordering::Relaxed),
+            self.vsz_bytes.load(Ordering::Relaxed),
+        )
     }
 
     pub fn inc_in_flight(&self, method: &str) {
@@ -113,8 +207,79 @@ impl Metrics {
     }
 
     pub fn render_prometheus(&self) -> String {
-        let mut out = String::with_capacity(4096);
+        let rss = self.rss_bytes.load(Ordering::Relaxed);
+        let vsz = self.vsz_bytes.load(Ordering::Relaxed);
+        let cpu_secs = (self.cpu_micros.load(Ordering::Relaxed) as f64) / 1_000_000.0;
+        let disk_read = self.disk_read_bytes.load(Ordering::Relaxed);
+        let disk_written = self.disk_written_bytes.load(Ordering::Relaxed);
+        let lag_secs = (self.eventloop_lag_nanos.load(Ordering::Relaxed) as f64) / 1_000_000_000.0;
+        let sys_total = self.system_total_mem.load(Ordering::Relaxed);
+        let sys_used = self.system_used_mem.load(Ordering::Relaxed);
+        let sys_free = sys_total.saturating_sub(sys_used);
 
+        let rt_metrics = tokio::runtime::Handle::current().metrics();
+        let tokio_workers = rt_metrics.num_workers();
+        let tokio_queue_depth = rt_metrics.global_queue_depth();
+
+        let mut out = String::with_capacity(6144);
+
+        // 1. Process CPU / RAM / VSZ / Disk / Uptime / Event loop lag
+        let _ = writeln!(
+            out,
+            "# HELP process_resident_set_size_bytes Resident Set Size - total physical RAM used by the process\n\
+             # TYPE process_resident_set_size_bytes gauge\n\
+             process_resident_set_size_bytes {rss}\n\n\
+             # HELP process_virtual_memory_bytes Virtual Memory Size - total virtual memory size of the process\n\
+             # TYPE process_virtual_memory_bytes gauge\n\
+             process_virtual_memory_bytes {vsz}\n\n\
+             # HELP process_start_time_seconds Start time of the process since unix epoch (seconds)\n\
+             # TYPE process_start_time_seconds gauge\n\
+             process_start_time_seconds {}\n\n\
+             # HELP process_uptime_seconds Process uptime in seconds\n\
+             # TYPE process_uptime_seconds gauge\n\
+             process_uptime_seconds {:.3}\n\n\
+             # HELP process_cpu_seconds_total Total user + system CPU time spent (seconds)\n\
+             # TYPE process_cpu_seconds_total counter\n\
+             process_cpu_seconds_total {cpu_secs:.6}\n\n\
+             # HELP process_disk_read_bytes_total Total disk read bytes\n\
+             # TYPE process_disk_read_bytes_total counter\n\
+             process_disk_read_bytes_total {disk_read}\n\n\
+             # HELP process_disk_written_bytes_total Total disk written bytes\n\
+             # TYPE process_disk_written_bytes_total counter\n\
+             process_disk_written_bytes_total {disk_written}\n\n\
+             # HELP eventloop_lag_seconds Measured Tokio scheduler delay in seconds\n\
+             # TYPE eventloop_lag_seconds gauge\n\
+             eventloop_lag_seconds {lag_secs:.9}\n",
+            self.start_epoch_secs,
+            self.start_instant.elapsed().as_secs_f64()
+        );
+
+        // 2. System RAM stats
+        let _ = writeln!(
+            out,
+            "# HELP system_total_memory_bytes Total physical system memory (bytes)\n\
+             # TYPE system_total_memory_bytes gauge\n\
+             system_total_memory_bytes {sys_total}\n\n\
+             # HELP system_used_memory_bytes Used physical system memory (bytes)\n\
+             # TYPE system_used_memory_bytes gauge\n\
+             system_used_memory_bytes {sys_used}\n\n\
+             # HELP system_free_memory_bytes Free physical system memory (bytes)\n\
+             # TYPE system_free_memory_bytes gauge\n\
+             system_free_memory_bytes {sys_free}\n"
+        );
+
+        // 3. Tokio runtime stats
+        let _ = writeln!(
+            out,
+            "# HELP tokio_worker_threads Number of Tokio worker threads\n\
+             # TYPE tokio_worker_threads gauge\n\
+             tokio_worker_threads {tokio_workers}\n\n\
+             # HELP tokio_global_queue_depth Global Tokio scheduler task queue depth\n\
+             # TYPE tokio_global_queue_depth gauge\n\
+             tokio_global_queue_depth {tokio_queue_depth}\n"
+        );
+
+        // 4. HTTP RED metrics
         out.push_str(
             "# HELP http_requests_in_flight Number of HTTP requests currently being processed.\n",
         );
@@ -129,6 +294,7 @@ impl Metrics {
                 );
             }
         }
+        out.push('\n');
 
         out.push_str("# HELP http_requests_total Total number of HTTP requests.\n");
         out.push_str("# TYPE http_requests_total counter\n");
@@ -144,6 +310,7 @@ impl Metrics {
                 );
             }
         }
+        out.push('\n');
 
         out.push_str("# HELP http_request_duration_seconds Latency of HTTP requests.\n");
         out.push_str("# TYPE http_request_duration_seconds histogram\n");
@@ -177,51 +344,15 @@ impl Metrics {
             }
         }
 
-        out.push_str("# HELP process_uptime_seconds Process uptime in seconds.\n");
-        out.push_str("# TYPE process_uptime_seconds gauge\n");
-        let _ = writeln!(
-            out,
-            "process_uptime_seconds {:.3}",
-            self.start_time.elapsed().as_secs_f64()
-        );
-
-        out.push_str(
-            "# HELP eventloop_lag_seconds Measured Tokio scheduler timer lag in seconds.\n",
-        );
-        out.push_str("# TYPE eventloop_lag_seconds gauge\n");
-        let lag_secs = (self.eventloop_lag_nanos.load(Ordering::Relaxed) as f64) / 1_000_000_000.0;
-        let _ = writeln!(out, "eventloop_lag_seconds {lag_secs:.9}");
-
-        if let Some(rss_bytes) = read_process_rss_bytes() {
-            out.push_str("# HELP process_resident_set_size_bytes Resident memory size in bytes.\n");
-            out.push_str("# TYPE process_resident_set_size_bytes gauge\n");
-            let _ = writeln!(out, "process_resident_set_size_bytes {rss_bytes}");
-        }
-
         out
     }
 }
 
-pub fn read_process_rss_bytes() -> Option<u64> {
-    read_statm_column_bytes(1)
-}
-
-pub fn read_process_data_bytes() -> Option<u64> {
-    read_statm_column_bytes(5)
-}
-
-fn read_statm_column_bytes(col: usize) -> Option<u64> {
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(statm) = std::fs::read_to_string("/proc/self/statm")
-            && let Some(val) = statm.split_whitespace().nth(col)
-            && let Ok(pages) = val.parse::<u64>()
-        {
-            return Some(pages * 4096);
-        }
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn trim_glibc_heap() {
+    unsafe {
+        libc::malloc_trim(0);
     }
-    let _ = col;
-    None
 }
 
 fn escape_label(s: &str) -> String {

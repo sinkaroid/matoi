@@ -30,7 +30,7 @@ Stack: Rust (2024 Edition), Axum 0.8 + Tokio, Reqwest (singleton pool + streamin
 ├── .env.schema
 ├── docs/
 │   └── swagger.json            # OpenAPI specification served at /swagger
-├── flaresolverr/               # Custom matoi-flaresolverr image & memapi sidecar
+├── services/                   # Third-party sidecar services (flaresolverr, redis)
 └── src/
     ├── main.rs                 # Entrypoint, CLI --version, graceful shutdown
     ├── bin/
