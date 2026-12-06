@@ -1,12 +1,18 @@
-name: dockerized
+name: Dockerized
 
 on:
   push:
+    branches: [master]
+  pull_request:
     branches: [master]
 
 permissions:
   contents: read
   packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
@@ -20,26 +26,19 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 2
 
-      - name: Check if version changed
-        id: check
+      - name: Set image metadata
+        id: meta
         shell: bash
         run: |
-          NEW_VERSION=$(grep -oP '^version = "\K[^"]+' Cargo.toml || echo "0.0.0")
-          OLD_VERSION=$(git show HEAD~1:Cargo.toml 2>/dev/null | grep -oP '^version = "\K[^"]+' || echo "0.0.0")
-
-          if [ "$NEW_VERSION" != "$OLD_VERSION" ]; then
-            echo "changed=true" >> $GITHUB_OUTPUT
-            echo "image_tag=$NEW_VERSION" >> $GITHUB_OUTPUT
-            echo "image_name=ghcr.io/${GITHUB_REPOSITORY,,}" >> $GITHUB_OUTPUT
-            echo "owner_lower=${GITHUB_REPOSITORY_OWNER,,}" >> $GITHUB_OUTPUT
-          else
-            echo "changed=false" >> $GITHUB_OUTPUT
-          fi
+          echo "image_name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "owner_lower=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+          echo "image_tag=$(grep -m1 '^version =' Cargo.toml | cut -d '"' -f2)" >> "$GITHUB_OUTPUT"
+          echo "image_sha=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
       - name: Log into GitHub Container Registry
-        if: steps.check.outputs.changed == 'true'
+        if: github.event_name == 'push'
         uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
         with:
           registry: ghcr.io
@@ -47,11 +46,49 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
-        if: steps.check.outputs.changed == 'true'
         uses: docker/setup-buildx-action@f7ce87c1d6bead3e36075b2ce75da1f6cc28aaca # v3.9.0
 
+      - name: Build Docker image (PR validation)
+        if: github.event_name == 'pull_request'
+        uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355 # v6.10.0
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          pull: true
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: ${{ steps.meta.outputs.image_name }}:${{ steps.meta.outputs.image_tag }}
+
+      - name: Build FlareSolverr image (PR validation)
+        if: github.event_name == 'pull_request'
+        uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355 # v6.10.0
+        with:
+          context: ./services/flaresolverr
+          file: ./services/flaresolverr/Dockerfile
+          push: false
+          pull: true
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: ghcr.io/${{ steps.meta.outputs.owner_lower }}/matoi-flaresolverr:${{ steps.meta.outputs.image_tag }}
+
+      - name: Build Redis image (PR validation)
+        if: github.event_name == 'pull_request'
+        uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355 # v6.10.0
+        with:
+          context: ./services/redis
+          file: ./services/redis/Dockerfile
+          push: false
+          pull: true
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: ghcr.io/${{ steps.meta.outputs.owner_lower }}/matoi-redis:${{ steps.meta.outputs.image_tag }}
+
       - name: Build and push Docker image
-        if: steps.check.outputs.changed == 'true'
+        if: github.event_name == 'push'
         uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355 # v6.10.0
         with:
           context: .
@@ -62,11 +99,13 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           tags: |
-            ${{ steps.check.outputs.image_name }}:${{ steps.check.outputs.image_tag }}
-            ${{ steps.check.outputs.image_name }}:latest
+            ${{ steps.meta.outputs.image_name }}:${{ steps.meta.outputs.image_tag }}
+            ${{ steps.meta.outputs.image_name }}:${{ steps.meta.outputs.image_sha }}
+            ${{ steps.meta.outputs.image_name }}:${{ steps.meta.outputs.short_sha }}
+            ${{ steps.meta.outputs.image_name }}:latest
 
       - name: Build and push FlareSolverr image
-        if: steps.check.outputs.changed == 'true'
+        if: github.event_name == 'push'
         uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355 # v6.10.0
         with:
           context: ./services/flaresolverr
@@ -77,10 +116,13 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           tags: |
-            ghcr.io/${{ steps.check.outputs.owner_lower }}/matoi-flaresolverr:latest
+            ghcr.io/${{ steps.meta.outputs.owner_lower }}/matoi-flaresolverr:${{ steps.meta.outputs.image_tag }}
+            ghcr.io/${{ steps.meta.outputs.owner_lower }}/matoi-flaresolverr:${{ steps.meta.outputs.image_sha }}
+            ghcr.io/${{ steps.meta.outputs.owner_lower }}/matoi-flaresolverr:${{ steps.meta.outputs.short_sha }}
+            ghcr.io/${{ steps.meta.outputs.owner_lower }}/matoi-flaresolverr:latest
 
       - name: Build and push Redis image
-        if: steps.check.outputs.changed == 'true'
+        if: github.event_name == 'push'
         uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355 # v6.10.0
         with:
           context: ./services/redis
@@ -91,8 +133,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           tags: |
-            ghcr.io/${{ steps.check.outputs.owner_lower }}/matoi-redis:latest
-
-      - name: Skip build log
-        if: steps.check.outputs.changed == 'false'
-        run: echo "No version change detected in Cargo.toml. Skipping Docker build/push."
+            ghcr.io/${{ steps.meta.outputs.owner_lower }}/matoi-redis:${{ steps.meta.outputs.image_tag }}
+            ghcr.io/${{ steps.meta.outputs.owner_lower }}/matoi-redis:${{ steps.meta.outputs.image_sha }}
+            ghcr.io/${{ steps.meta.outputs.owner_lower }}/matoi-redis:${{ steps.meta.outputs.short_sha }}
+            ghcr.io/${{ steps.meta.outputs.owner_lower }}/matoi-redis:latest
