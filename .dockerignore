@@ -10,8 +10,7 @@ tmp/
 .env
 .env.*
 !.env.schema
-flaresolverr/
-redis/
+services/
 resources/
 *.md
 LICENSE
