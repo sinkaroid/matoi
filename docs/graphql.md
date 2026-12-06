@@ -11,7 +11,7 @@ GraphQL support is available as a single unified endpoint. It allows you to fetc
 
 ## 1. Schema Structure
 
-Currently supported providers: **All 15 booru providers** (`danbooru`, `gelbooru`, `rule34`, `tbib`, `xbooru`, `hypnohub`, `safebooru`, `yandere`, `konachan_com`, `konachan_net`, `e621`, `e926`, `furbooru`, `derpibooru`, `realbooru`).
+Currently supported providers: **All supported booru providers** (`danbooru`, `gelbooru`, `rule34`, `tbib`, `xbooru`, `hypnohub`, `safebooru`, `yandere`, `konachan_com`, `konachan_net`, `e621`, `e926`, `furbooru`, `derpibooru`, `realbooru`).
 The structure uses a nested object approach.
 
 ### Query Example (All-in-one)
@@ -135,8 +135,6 @@ async function fetchMatoiGraphQL() {
 
 fetchMatoiGraphQL();
 ```
-
----
 
 ---
 
