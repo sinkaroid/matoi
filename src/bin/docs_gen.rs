@@ -1,4 +1,15 @@
-#![deny(clippy::unwrap_used, clippy::expect_used)]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::undocumented_unsafe_blocks,
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::clone_on_ref_ptr
+    )
+)]
 
 use std::fs;
 use std::path::Path;

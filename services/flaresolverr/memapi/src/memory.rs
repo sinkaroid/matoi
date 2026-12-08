@@ -52,8 +52,9 @@ fn parse_auxv_page_size(raw: &[u8]) -> Option<u64> {
     let pair_size = word_size * 2;
 
     for chunk in raw.chunks_exact(pair_size) {
-        let key_bytes: [u8; std::mem::size_of::<usize>()] = chunk[..word_size].try_into().ok()?;
-        let val_bytes: [u8; std::mem::size_of::<usize>()] = chunk[word_size..].try_into().ok()?;
+        let (key_slice, val_slice) = chunk.split_at_checked(word_size)?;
+        let key_bytes: [u8; std::mem::size_of::<usize>()] = key_slice.try_into().ok()?;
+        let val_bytes: [u8; std::mem::size_of::<usize>()] = val_slice.try_into().ok()?;
         let key = usize::from_ne_bytes(key_bytes);
         let val = usize::from_ne_bytes(val_bytes);
         if key == AT_NULL {

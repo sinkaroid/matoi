@@ -161,13 +161,11 @@ struct E6xxPreviewV2 {
 }
 
 impl E6xxPreviewV2 {
-    fn best_url(&self) -> Option<String> {
+    fn into_best_url(self) -> Option<String> {
         self.jpg
-            .as_ref()
-            .or(self.webp.as_ref())
-            .or(self.url.as_ref())
             .filter(|s| !s.is_empty())
-            .cloned()
+            .or_else(|| self.webp.filter(|s| !s.is_empty()))
+            .or_else(|| self.url.filter(|s| !s.is_empty()))
     }
 }
 
@@ -267,24 +265,19 @@ fn parse_e6xx_posts(bytes: &[u8], base_domain: &str) -> Result<Vec<Post>, AppErr
 
     let mut posts = Vec::with_capacity(raw_posts.len());
     for rp in raw_posts {
-        let v2_file = rp
-            .files
-            .as_ref()
-            .and_then(|f| f.original.as_ref())
-            .and_then(|m| m.url.as_ref())
-            .cloned()
+        let files = rp.files.unwrap_or_default();
+        let v2_file = files
+            .original
+            .and_then(|m| m.url)
+            .filter(|s| !s.is_empty())
             .unwrap_or_default();
-        let v2_sample = rp
-            .files
-            .as_ref()
-            .and_then(|f| f.sample.as_ref())
-            .and_then(E6xxPreviewV2::best_url)
+        let v2_sample = files
+            .sample
+            .and_then(E6xxPreviewV2::into_best_url)
             .unwrap_or_default();
-        let v2_preview = rp
-            .files
-            .as_ref()
-            .and_then(|f| f.preview.as_ref())
-            .and_then(E6xxPreviewV2::best_url)
+        let v2_preview = files
+            .preview
+            .and_then(E6xxPreviewV2::into_best_url)
             .unwrap_or_default();
 
         let file = rp.file.url.filter(|s| !s.is_empty()).unwrap_or(v2_file);

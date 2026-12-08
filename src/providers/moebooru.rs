@@ -29,12 +29,15 @@ struct MoebooruRawPost {
     source: String,
 }
 
-fn host_and_fs(provider: ProviderKind) -> (&'static str, bool) {
+fn host_and_fs(provider: ProviderKind) -> Result<(&'static str, bool), AppError> {
     match provider {
-        ProviderKind::Yandere => ("yande.re", false),
-        ProviderKind::KonachanCom => ("konachan.com", true),
-        ProviderKind::KonachanNet => ("konachan.net", true),
-        _ => unreachable!("non-Moebooru provider passed to moebooru"),
+        ProviderKind::Yandere => Ok(("yande.re", false)),
+        ProviderKind::KonachanCom => Ok(("konachan.com", true)),
+        ProviderKind::KonachanNet => Ok(("konachan.net", true)),
+        _ => Err(AppError::Internal(format!(
+            "Unsupported Moebooru provider: {}",
+            provider.slug()
+        ))),
     }
 }
 
@@ -45,7 +48,7 @@ pub async fn fetch_moebooru(
     limit: usize,
     page: usize,
 ) -> Result<Vec<Post>, AppError> {
-    let (host, supports_fs) = host_and_fs(provider);
+    let (host, supports_fs) = host_and_fs(provider)?;
     let mut url = Url::parse(&format!("https://{host}/post.json"))
         .map_err(|e| AppError::Internal(format!("Invalid {host} URL: {e}")))?;
     {
@@ -109,7 +112,7 @@ pub async fn complete_moebooru(
     state: &AppState,
     query: &str,
 ) -> Result<Vec<String>, AppError> {
-    let (host, supports_fs) = host_and_fs(provider);
+    let (host, supports_fs) = host_and_fs(provider)?;
     let mut url = Url::parse(&format!("https://{host}/tag"))
         .map_err(|e| AppError::Internal(format!("Invalid {host} tag URL: {e}")))?;
     {

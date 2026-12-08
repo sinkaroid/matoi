@@ -36,13 +36,16 @@ struct XmlPost {
     source: String,
 }
 
-fn host_for(provider: ProviderKind) -> &'static str {
+fn host_for(provider: ProviderKind) -> Result<&'static str, AppError> {
     match provider {
-        ProviderKind::Hypnohub => "hypnohub.net",
-        ProviderKind::Safebooru => "safebooru.org",
-        ProviderKind::Tbib => "tbib.org",
-        ProviderKind::Xbooru => "xbooru.com",
-        _ => unreachable!("non-XML booru provider passed to xml_booru"),
+        ProviderKind::Hypnohub => Ok("hypnohub.net"),
+        ProviderKind::Safebooru => Ok("safebooru.org"),
+        ProviderKind::Tbib => Ok("tbib.org"),
+        ProviderKind::Xbooru => Ok("xbooru.com"),
+        _ => Err(AppError::Internal(format!(
+            "Unsupported XML booru provider: {}",
+            provider.slug()
+        ))),
     }
 }
 
@@ -53,7 +56,7 @@ pub async fn fetch_xml_booru(
     limit: usize,
     page: usize,
 ) -> Result<Vec<Post>, AppError> {
-    let host = host_for(provider);
+    let host = host_for(provider)?;
     let mut url = Url::parse(&format!("https://{host}/index.php"))
         .map_err(|e| AppError::Internal(format!("Invalid {host} URL: {e}")))?;
     {
@@ -107,7 +110,7 @@ pub async fn complete_xml_booru(
     state: &AppState,
     query: &str,
 ) -> Result<Vec<String>, AppError> {
-    let host = host_for(provider);
+    let host = host_for(provider)?;
     let mut url = Url::parse(&format!("https://{host}/index.php"))
         .map_err(|e| AppError::Internal(format!("Invalid {host} tag URL: {e}")))?;
     {

@@ -32,26 +32,46 @@ pub fn resolve_base_url(cfg: &Config, headers: &HeaderMap) -> String {
     format!("{proto}://{host}").trim_end_matches('/').to_owned()
 }
 
+fn build_proxy_url(base: &str, slug: &str, raw_url: &str) -> String {
+    let mut out = String::with_capacity(base.len() + slug.len() + raw_url.len() + 32);
+    out.push_str(base);
+    out.push_str("/api/");
+    out.push_str(slug);
+    out.push_str("/media?url=");
+    for chunk in form_urlencoded::byte_serialize(raw_url.as_bytes()) {
+        out.push_str(chunk);
+    }
+    out
+}
+
 pub fn resolve_matoi_urls(base_url: &str, provider: ProviderKind, posts: &mut [Post]) {
     let base = base_url.trim_end_matches('/');
     let slug = provider.slug();
 
     for p in posts.iter_mut() {
         if !p.file_url.is_empty() {
-            let encoded: String = form_urlencoded::byte_serialize(p.file_url.as_bytes()).collect();
-            p.matoi_file_url = format!("{base}/api/{slug}/media?url={encoded}");
+            p.matoi_file_url = build_proxy_url(base, slug, &p.file_url);
         }
         if !p.preview_url.is_empty() {
-            let encoded: String =
-                form_urlencoded::byte_serialize(p.preview_url.as_bytes()).collect();
-            p.matoi_preview_url = format!("{base}/api/{slug}/media?url={encoded}");
+            p.matoi_preview_url = build_proxy_url(base, slug, &p.preview_url);
         }
         if !p.sample_url.is_empty() {
-            let encoded: String =
-                form_urlencoded::byte_serialize(p.sample_url.as_bytes()).collect();
-            p.matoi_sample_url = format!("{base}/api/{slug}/media?url={encoded}");
+            p.matoi_sample_url = build_proxy_url(base, slug, &p.sample_url);
         }
     }
+}
+
+fn finalize_posts(
+    mut posts: Vec<Post>,
+    base_url: &str,
+    provider: ProviderKind,
+    shuffle: bool,
+) -> Vec<Post> {
+    resolve_matoi_urls(base_url, provider, &mut posts);
+    if shuffle && !posts.is_empty() {
+        posts.shuffle(&mut rand::rng());
+    }
+    posts
 }
 
 pub fn normalize_limit(cfg: &Config, raw_limit: Option<usize>) -> usize {
@@ -75,26 +95,17 @@ pub async fn get_posts(
 ) -> Result<Vec<Post>, AppError> {
     let cache_key = provider.posts_cache_key(tags, limit, page);
 
-    if let Some(mut cached) = state.cache.get_json::<Vec<Post>>(&cache_key).await {
-        resolve_matoi_urls(base_url, provider, &mut cached);
-        if shuffle && !cached.is_empty() {
-            cached.shuffle(&mut rand::rng());
-        }
-        return Ok(cached);
+    if let Some(cached) = state.cache.get_json::<Vec<Post>>(&cache_key).await {
+        return Ok(finalize_posts(cached, base_url, provider, shuffle));
     }
 
-    let mut posts = provider.fetch_posts(state, tags, limit, page).await?;
+    let posts = provider.fetch_posts(state, tags, limit, page).await?;
 
     if !posts.is_empty() {
         state.cache.set_json(&cache_key, &posts).await;
     }
 
-    resolve_matoi_urls(base_url, provider, &mut posts);
-    if shuffle && !posts.is_empty() {
-        posts.shuffle(&mut rand::rng());
-    }
-
-    Ok(posts)
+    Ok(finalize_posts(posts, base_url, provider, shuffle))
 }
 
 pub async fn get_query_completion(

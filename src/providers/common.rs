@@ -4,36 +4,48 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use reqwest::header;
-use scraper::{Html, Selector};
+use scraper::{ElementRef, Html, Selector};
 use serde::{Deserialize, Deserializer, Serialize};
 use url::Url;
 
 use crate::error::AppError;
 use crate::state::AppState;
 
-static HIGHLIGHTABLE_ALL_LINKS: LazyLock<Selector> =
-    LazyLock::new(|| match Selector::parse("table.highlightable a") {
-        Ok(s) => s,
-        Err(_) => unreachable!("valid static selector"),
-    });
+/// Compile a static CSS selector into `Option<Selector>` without panicking at runtime.
+pub(crate) fn static_selector(selector_str: &'static str) -> Option<Selector> {
+    Selector::parse(selector_str).ok()
+}
 
-static HIGHLIGHTABLE_COL2_LINKS: LazyLock<Selector> =
-    LazyLock::new(
-        || match Selector::parse("table.highlightable td:nth-child(2) a") {
-            Ok(s) => s,
-            Err(_) => unreachable!("valid static selector"),
-        },
-    );
+#[inline]
+pub(crate) fn select_first<'a>(doc: &'a Html, sel: &Option<Selector>) -> Option<ElementRef<'a>> {
+    sel.as_ref().and_then(|s| doc.select(s).next())
+}
 
-static BODY_SEL: LazyLock<Selector> = LazyLock::new(|| match Selector::parse("body") {
-    Ok(s) => s,
-    Err(_) => unreachable!("valid static selector"),
-});
+#[inline]
+pub(crate) fn select_all<'a>(
+    doc: &'a Html,
+    sel: &'a Option<Selector>,
+) -> impl Iterator<Item = ElementRef<'a>> {
+    sel.iter().flat_map(|s| doc.select(s))
+}
 
-static PRE_SEL: LazyLock<Selector> = LazyLock::new(|| match Selector::parse("pre") {
-    Ok(s) => s,
-    Err(_) => unreachable!("valid static selector"),
-});
+#[inline]
+pub(crate) fn elem_first<'a>(
+    el: &ElementRef<'a>,
+    sel: &Option<Selector>,
+) -> Option<ElementRef<'a>> {
+    sel.as_ref().and_then(|s| el.select(s).next())
+}
+
+static HIGHLIGHTABLE_ALL_LINKS: LazyLock<Option<Selector>> =
+    LazyLock::new(|| static_selector("table.highlightable a"));
+
+static HIGHLIGHTABLE_COL2_LINKS: LazyLock<Option<Selector>> =
+    LazyLock::new(|| static_selector("table.highlightable td:nth-child(2) a"));
+
+static BODY_SEL: LazyLock<Option<Selector>> = LazyLock::new(|| static_selector("body"));
+
+static PRE_SEL: LazyLock<Option<Selector>> = LazyLock::new(|| static_selector("pre"));
 
 #[derive(Debug, Clone, Copy)]
 pub enum EiyuuTableMode {
@@ -168,13 +180,13 @@ pub async fn do_flaresolverr_request(
 
 pub fn extract_body_text(html: &str) -> String {
     let doc = Html::parse_document(html);
-    if let Some(pre) = doc.select(&PRE_SEL).next() {
+    if let Some(pre) = select_first(&doc, &PRE_SEL) {
         let text: String = pre.text().collect();
         if !text.trim().is_empty() {
             return text;
         }
     }
-    if let Some(body) = doc.select(&BODY_SEL).next() {
+    if let Some(body) = select_first(&doc, &BODY_SEL) {
         let text: String = body.text().collect();
         if !text.trim().is_empty() {
             return text;
@@ -185,11 +197,14 @@ pub fn extract_body_text(html: &str) -> String {
 
 pub fn slice_highlightable_table(html: &str) -> &str {
     if let Some(marker) = html.find("class=\"highlightable\"")
-        && let Some(start) = html[..marker].rfind("<table")
+        && let Some(prefix) = html.get(..marker)
+        && let Some(start) = prefix.rfind("<table")
+        && let Some(tail) = html.get(start..)
     {
-        let tail = &html[start..];
-        if let Some(end_rel) = tail.find("</table>") {
-            return &tail[..end_rel + "</table>".len()];
+        if let Some(end_rel) = tail.find("</table>")
+            && let Some(bounded) = tail.get(..end_rel.saturating_add("</table>".len()))
+        {
+            return bounded;
         }
         return tail;
     }
@@ -216,7 +231,7 @@ fn extract_eiyuu_tags_from_slice(html: &str, mode: EiyuuTableMode) -> Vec<String
     };
 
     let mut tags = Vec::new();
-    for el in doc.select(selector) {
+    for el in select_all(&doc, selector) {
         let Some(href) = el.value().attr("href") else {
             continue;
         };
@@ -232,23 +247,25 @@ pub fn query_unescape(input: &str) -> String {
     let mut bytes = Vec::with_capacity(input.len());
     let raw = input.as_bytes();
     let mut i = 0;
-    while i < raw.len() {
-        match raw[i] {
+    while let Some(&b) = raw.get(i) {
+        match b {
             b'+' => {
                 bytes.push(b' ');
                 i += 1;
             }
-            b'%' if i + 2 < raw.len() => {
-                if let (Some(h), Some(l)) = (hex_val(raw[i + 1]), hex_val(raw[i + 2])) {
+            b'%' => {
+                if let (Some(&b1), Some(&b2)) = (raw.get(i + 1), raw.get(i + 2))
+                    && let (Some(h), Some(l)) = (hex_val(b1), hex_val(b2))
+                {
                     bytes.push((h << 4) | l);
                     i += 3;
                 } else {
-                    bytes.push(raw[i]);
+                    bytes.push(b);
                     i += 1;
                 }
             }
-            b => {
-                bytes.push(b);
+            other => {
+                bytes.push(other);
                 i += 1;
             }
         }
@@ -274,11 +291,11 @@ pub fn extract_dir_and_image(file_url: &str) -> (String, String) {
     let Ok(parsed) = Url::parse(file_url) else {
         return (String::new(), String::new());
     };
-    let parts: Vec<&str> = parsed.path().split('/').collect();
-    if parts.len() >= 3 {
-        let image = parts[parts.len() - 1].to_owned();
-        let directory = parts[parts.len() - 2].to_owned();
-        (directory, image)
+    let mut segments = parsed.path().rsplit('/');
+    if let (Some(image), Some(directory), Some(_)) =
+        (segments.next(), segments.next(), segments.next())
+    {
+        (directory.to_owned(), image.to_owned())
     } else {
         (String::new(), String::new())
     }
@@ -374,5 +391,21 @@ mod tests {
         assert!(!moe_pruned.contains("page=2"));
         let moe_tags = parse_eiyuu_tags(yandere_html, EiyuuTableMode::MoebooruFamily);
         assert_eq!(moe_tags, vec!["jeanne_d'arc"]);
+
+        // Adaptive self-healing fallback when pre-parse slice lands on a premature marker
+        // and multi-byte UTF-8 comment sits outside the target table.
+        let truncated_marker_html = concat!(
+            "<html><body><!-- 日本語テスト -->",
+            "<div class=\"highlightable\">noise without table</div>",
+            "<table class=\"highlightable\"><tr><td>10</td>",
+            "<td><a href=\"index.php?page=post&amp;s=list&amp;tags=atelier_sophie\">atelier_sophie</a></td>",
+            "<td>general</td></tr></table></body></html>"
+        );
+        let fallback_tags = parse_eiyuu_tags(truncated_marker_html, EiyuuTableMode::GelbooruFamily);
+        assert_eq!(fallback_tags, vec!["atelier_sophie"]);
+        assert!(HIGHLIGHTABLE_ALL_LINKS.is_some());
+        assert!(HIGHLIGHTABLE_COL2_LINKS.is_some());
+        assert!(BODY_SEL.is_some());
+        assert!(PRE_SEL.is_some());
     }
 }

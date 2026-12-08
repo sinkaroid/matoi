@@ -12,11 +12,11 @@ use crate::state::AppState;
 #[derive(Deserialize)]
 struct GelbooruResponse {
     #[serde(default)]
-    post: Vec<GelbooruRawPost>,
+    post: Vec<DapiRawPost>,
 }
 
 #[derive(Deserialize)]
-struct GelbooruRawPost {
+struct DapiRawPost {
     id: i64,
     #[serde(default)]
     file_url: String,
@@ -36,6 +36,28 @@ struct GelbooruRawPost {
     source: String,
     #[serde(default)]
     image: String,
+}
+
+fn map_dapi_posts(raw_posts: Vec<DapiRawPost>, link_prefix: &str) -> Vec<Post> {
+    raw_posts
+        .into_iter()
+        .map(|rp| Post {
+            id: rp.id,
+            directory: rp.directory,
+            file_url: rp.file_url,
+            preview_url: rp.preview_url,
+            sample_url: rp.sample_url,
+            matoi_file_url: String::new(),
+            matoi_preview_url: String::new(),
+            matoi_sample_url: String::new(),
+            rating: map_rating_standard(&rp.rating),
+            score: rp.score,
+            source: rp.source,
+            image: rp.image,
+            tags: split_tags(&rp.tags),
+            link: format!("{link_prefix}{}", rp.id),
+        })
+        .collect()
 }
 
 pub async fn fetch_gelbooru(
@@ -77,29 +99,10 @@ fn parse_gelbooru_posts(bytes: &[u8]) -> Result<Vec<Post>, AppError> {
         return Ok(Vec::new());
     };
 
-    Ok(raw
-        .post
-        .into_iter()
-        .map(|rp| Post {
-            id: rp.id,
-            directory: rp.directory,
-            file_url: rp.file_url,
-            preview_url: rp.preview_url,
-            sample_url: rp.sample_url,
-            matoi_file_url: String::new(),
-            matoi_preview_url: String::new(),
-            matoi_sample_url: String::new(),
-            rating: map_rating_standard(&rp.rating),
-            score: rp.score,
-            source: rp.source,
-            image: rp.image,
-            tags: split_tags(&rp.tags),
-            link: format!(
-                "https://gelbooru.com/index.php?page=post&s=view&id={}",
-                rp.id
-            ),
-        })
-        .collect())
+    Ok(map_dapi_posts(
+        raw.post,
+        "https://gelbooru.com/index.php?page=post&s=view&id=",
+    ))
 }
 
 pub async fn complete_gelbooru(state: &AppState, query: &str) -> Result<Vec<String>, AppError> {
@@ -116,29 +119,6 @@ pub async fn complete_gelbooru(state: &AppState, query: &str) -> Result<Vec<Stri
 
     let html = fetch_html_with_fs_fallback(state, url.as_str()).await?;
     Ok(parse_eiyuu_tags(&html, EiyuuTableMode::GelbooruFamily))
-}
-
-#[derive(Deserialize)]
-struct Rule34RawPost {
-    id: i64,
-    #[serde(default)]
-    file_url: String,
-    #[serde(default)]
-    preview_url: String,
-    #[serde(default)]
-    sample_url: String,
-    #[serde(default)]
-    tags: String,
-    #[serde(default)]
-    rating: String,
-    #[serde(default, deserialize_with = "deserialize_i64_flexible")]
-    score: i64,
-    #[serde(default, deserialize_with = "deserialize_string_or_int")]
-    directory: String,
-    #[serde(default)]
-    source: String,
-    #[serde(default)]
-    image: String,
 }
 
 pub async fn fetch_rule34(
@@ -174,31 +154,16 @@ fn parse_rule34_posts(bytes: &[u8]) -> Result<Vec<Post>, AppError> {
     if bytes.iter().all(|b| b.is_ascii_whitespace()) {
         return Ok(Vec::new());
     }
-    let Some(raw_posts) = serde_json::from_slice::<Option<Vec<Rule34RawPost>>>(bytes)
+    let Some(raw_posts) = serde_json::from_slice::<Option<Vec<DapiRawPost>>>(bytes)
         .map_err(|e| AppError::BadGateway(format!("Failed to decode Rule34 JSON: {e}")))?
     else {
         return Ok(Vec::new());
     };
 
-    Ok(raw_posts
-        .into_iter()
-        .map(|rp| Post {
-            id: rp.id,
-            directory: rp.directory,
-            file_url: rp.file_url,
-            preview_url: rp.preview_url,
-            sample_url: rp.sample_url,
-            matoi_file_url: String::new(),
-            matoi_preview_url: String::new(),
-            matoi_sample_url: String::new(),
-            rating: map_rating_standard(&rp.rating),
-            score: rp.score,
-            source: rp.source,
-            image: rp.image,
-            tags: split_tags(&rp.tags),
-            link: format!("https://rule34.xxx/index.php?page=post&s=view&id={}", rp.id),
-        })
-        .collect())
+    Ok(map_dapi_posts(
+        raw_posts,
+        "https://rule34.xxx/index.php?page=post&s=view&id=",
+    ))
 }
 
 #[derive(Deserialize)]

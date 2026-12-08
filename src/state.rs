@@ -26,10 +26,12 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub async fn new(cfg: Config) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+    fn with_cache(
+        cfg: Config,
+        cache: CacheManager,
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let http = build_direct_client(&cfg)?;
         let proxy_http = build_proxy_client(&cfg)?;
-        let cache = CacheManager::init(&cfg).await?;
 
         Ok(Self {
             cfg: Arc::new(cfg),
@@ -44,25 +46,17 @@ impl AppState {
         })
     }
 
+    pub async fn new(cfg: Config) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let cache = CacheManager::init(&cfg).await?;
+        Self::with_cache(cfg, cache)
+    }
+
     #[cfg(test)]
     pub(crate) fn new_for_test(
         cfg: Config,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let http = build_direct_client(&cfg)?;
-        let proxy_http = build_proxy_client(&cfg)?;
         let cache = CacheManager::noop_for_test(cfg.redis_expire_cache);
-
-        Ok(Self {
-            cfg: Arc::new(cfg),
-            http,
-            proxy_http,
-            proxy_cooldown_until: Arc::new(AtomicU64::new(0)),
-            proxy_tripped: Arc::new(AtomicBool::new(false)),
-            cache,
-            metrics: Arc::new(Metrics::new()),
-            start_time: Instant::now(),
-            server_location: Arc::new(RwLock::new(None)),
-        })
+        Self::with_cache(cfg, cache)
     }
 
     /// Executes an upstream request through `PROXY_URL` when healthy, automatically falling back

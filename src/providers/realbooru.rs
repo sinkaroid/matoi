@@ -5,18 +5,14 @@ use url::Url;
 
 use crate::error::AppError;
 use crate::models::Post;
-use crate::providers::common::{fetch_bytes, unescape_eiyuu_tag};
+use crate::providers::common::{
+    elem_first, fetch_bytes, select_all, static_selector, unescape_eiyuu_tag,
+};
 use crate::state::AppState;
 
-static THUMB_SEL: LazyLock<Selector> = LazyLock::new(|| match Selector::parse("div.col.thumb") {
-    Ok(s) => s,
-    Err(_) => unreachable!("valid static selector"),
-});
+static THUMB_SEL: LazyLock<Option<Selector>> = LazyLock::new(|| static_selector("div.col.thumb"));
 
-static IMG_SEL: LazyLock<Selector> = LazyLock::new(|| match Selector::parse("img") {
-    Ok(s) => s,
-    Err(_) => unreachable!("valid static selector"),
-});
+static IMG_SEL: LazyLock<Option<Selector>> = LazyLock::new(|| static_selector("img"));
 
 pub async fn fetch_realbooru(
     state: &AppState,
@@ -45,10 +41,13 @@ pub async fn fetch_realbooru(
 }
 
 fn slice_realbooru_gallery(html: &str) -> &str {
-    if let Some(start) = html.find("<div class=\"col thumb\"") {
-        let tail = &html[start..];
-        if let Some(end) = tail.find("id=\"paginator\"") {
-            return &tail[..end];
+    if let Some(start) = html.find("<div class=\"col thumb\"")
+        && let Some(tail) = html.get(start..)
+    {
+        if let Some(end) = tail.find("id=\"paginator\"")
+            && let Some(bounded) = tail.get(..end)
+        {
+            return bounded;
         }
         return tail;
     }
@@ -68,7 +67,7 @@ fn extract_realbooru_posts(html: &str) -> Vec<Post> {
     let doc = Html::parse_document(html);
     let mut posts = Vec::new();
 
-    for el in doc.select(&THUMB_SEL) {
+    for el in select_all(&doc, &THUMB_SEL) {
         let Some(id_attr) = el.value().attr("id") else {
             continue;
         };
@@ -76,7 +75,7 @@ fn extract_realbooru_posts(html: &str) -> Vec<Post> {
             continue;
         };
 
-        let Some(img) = el.select(&IMG_SEL).next() else {
+        let Some(img) = elem_first(&el, &IMG_SEL) else {
             continue;
         };
 
@@ -95,19 +94,16 @@ fn extract_realbooru_posts(html: &str) -> Vec<Post> {
                 .replacen("thumbnail_", "", 1);
 
         let (directory, image) = if let Ok(parsed) = Url::parse(&file_url) {
-            let parts: Vec<&str> = parsed.path().split('/').collect();
-            if parts.len() >= 4 {
-                (
-                    format!("{}/{}", parts[parts.len() - 3], parts[parts.len() - 2]),
-                    parts[parts.len() - 1].to_owned(),
-                )
-            } else if parts.len() >= 3 {
-                (
-                    parts[parts.len() - 2].to_owned(),
-                    parts[parts.len() - 1].to_owned(),
-                )
-            } else {
-                (String::new(), String::new())
+            let mut segments = parsed.path().rsplit('/');
+            match (
+                segments.next(),
+                segments.next(),
+                segments.next(),
+                segments.next(),
+            ) {
+                (Some(p1), Some(p2), Some(p3), Some(_)) => (format!("{p3}/{p2}"), p1.to_owned()),
+                (Some(p1), Some(p2), Some(_), None) => (p2.to_owned(), p1.to_owned()),
+                _ => (String::new(), String::new()),
             }
         } else {
             (String::new(), String::new())
@@ -198,5 +194,7 @@ mod tests {
         assert_eq!(fallback_posts.len(), 1);
         assert_eq!(fallback_posts[0].id, 1_019_024);
         assert_eq!(fallback_posts[0].tags, vec!["lesbian", "yuri"]);
+        assert!(THUMB_SEL.is_some());
+        assert!(IMG_SEL.is_some());
     }
 }

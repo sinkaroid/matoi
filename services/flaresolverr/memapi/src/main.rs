@@ -1,4 +1,15 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::undocumented_unsafe_blocks,
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::clone_on_ref_ptr
+    )
+)]
 
 mod memory;
 mod modules;
@@ -83,19 +94,24 @@ fn handle_connection(
     start_time: Instant,
     modules: &Arc<RwLock<Vec<String>>>,
 ) {
+    // Best-effort socket timeouts for short ephemeral HTTP/metrics probes.
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
 
     let mut buf = [0_u8; 4096];
     let mut total = 0_usize;
-    loop {
-        match stream.read(&mut buf[total..]) {
+    while let Some(dst) = buf.get_mut(total..) {
+        if dst.is_empty() {
+            break;
+        }
+        match stream.read(dst) {
             Ok(0) => break,
             Ok(n) => {
-                total += n;
+                total = total.saturating_add(n);
+                let seen = buf.get(..total).unwrap_or_default();
                 if total >= buf.len()
-                    || buf[..total].windows(4).any(|w| w == b"\r\n\r\n")
-                    || buf[..total].windows(2).any(|w| w == b"\n\n")
+                    || seen.windows(4).any(|w| w == b"\r\n\r\n")
+                    || seen.windows(2).any(|w| w == b"\n\n")
                 {
                     break;
                 }
@@ -104,11 +120,12 @@ fn handle_connection(
         }
     }
 
-    let request = String::from_utf8_lossy(&buf[..total]);
+    let request = String::from_utf8_lossy(buf.get(..total).unwrap_or_default());
     let (method, path) = parse_request_line(&request);
 
     let response = route_request(method, path, start_time, modules);
     let raw = format_http_response(&response);
+    // Best-effort response write; client may disconnect mid-flush.
     let _ = stream.write_all(raw.as_bytes());
     let _ = stream.flush();
 }
