@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use async_graphql::{Context, EmptyMutation, EmptySubscription, Object, Schema};
 use axum::Json;
 use axum::extract::State;
@@ -126,12 +128,15 @@ impl QueryRoot {
     }
 }
 
-pub fn build_schema(state: AppState) -> MatoiSchema {
+static GRAPHQL_SCHEMA: LazyLock<MatoiSchema> = LazyLock::new(|| {
     Schema::build(QueryRoot, EmptyMutation, EmptySubscription)
-        .data(state)
         .limit_depth(8)
         .limit_complexity(128)
         .finish()
+});
+
+pub fn schema() -> &'static MatoiSchema {
+    &GRAPHQL_SCHEMA
 }
 
 #[derive(Deserialize)]
@@ -153,9 +158,10 @@ pub async fn graphql_handler(
     }
 
     let base_url = resolve_base_url(&state.cfg, &headers);
-    let schema = build_schema(state);
 
-    let mut req = async_graphql::Request::new(payload.query).data(BaseUrl(base_url));
+    let mut req = async_graphql::Request::new(payload.query)
+        .data(state)
+        .data(BaseUrl(base_url));
     if let Some(op) = payload.operation_name {
         req = req.operation_name(op);
     }
@@ -165,7 +171,7 @@ pub async fn graphql_handler(
         req = req.variables(parsed_vars);
     }
 
-    let resp = schema.execute(req).await;
+    let resp = schema().execute(req).await;
     let status = if resp.errors.is_empty() {
         StatusCode::OK
     } else {
@@ -223,12 +229,10 @@ pub async fn graphql_playground() -> Html<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Config;
 
     #[test]
     fn schema_preserves_exact_provider_and_post_field_names() {
-        let state = AppState::new_for_test(Config::load().unwrap()).unwrap();
-        let sdl = build_schema(state).sdl();
+        let sdl = schema().sdl();
 
         for field in [
             "danbooru:",

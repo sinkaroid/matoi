@@ -33,9 +33,9 @@ impl HistogramSeries {
     }
 
     fn observe(&mut self, seconds: f64) {
-        for (i, &bound) in HISTOGRAM_BUCKETS.iter().enumerate() {
+        for (bucket, &bound) in self.buckets.iter_mut().zip(HISTOGRAM_BUCKETS.iter()) {
             if seconds <= bound {
-                self.buckets[i] += 1;
+                *bucket += 1;
             }
         }
         self.sum_nanos = self
@@ -134,8 +134,9 @@ impl Metrics {
 
                 // 2. Opt-in Linux glibc heap trimming offloaded to blocking pool
                 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-                if malloc_trim {
-                    let _ = tokio::task::spawn_blocking(trim_glibc_heap).await;
+                if malloc_trim && let Err(err) = tokio::task::spawn_blocking(trim_glibc_heap).await
+                {
+                    tracing::warn!("malloc_trim task failed: {err}");
                 }
                 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
                 let _ = malloc_trim;
@@ -318,11 +319,11 @@ impl Metrics {
             for (k, s) in map.iter() {
                 let m = escape_label(&k.method);
                 let r = escape_label(&k.route);
-                for (i, bound) in HISTOGRAM_BUCKETS.iter().enumerate() {
+                for (bound, &count) in HISTOGRAM_BUCKETS.iter().zip(s.buckets.iter()) {
                     let _ = writeln!(
                         out,
-                        "http_request_duration_seconds_bucket{{method=\"{m}\",route=\"{r}\",status=\"{}\",le=\"{bound}\"}} {}",
-                        k.status, s.buckets[i]
+                        "http_request_duration_seconds_bucket{{method=\"{m}\",route=\"{r}\",status=\"{}\",le=\"{bound}\"}} {count}",
+                        k.status
                     );
                 }
                 let _ = writeln!(
@@ -350,6 +351,7 @@ impl Metrics {
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn trim_glibc_heap() {
+    // SAFETY: `libc::malloc_trim(0)` is thread-safe in glibc and releases free top-chunk pages without invalidating live heap pointers.
     unsafe {
         libc::malloc_trim(0);
     }

@@ -1,4 +1,15 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::undocumented_unsafe_blocks,
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::clone_on_ref_ptr
+    )
+)]
 
 use std::fs;
 use std::path::Path;
@@ -15,8 +26,8 @@ struct SemverParts {
 impl SemverParts {
     fn parse(raw: &str) -> Result<Self, String> {
         let trimmed = raw.trim();
-        let (core, suffix) = match trimmed.find('-') {
-            Some(idx) => (&trimmed[..idx], trimmed[idx..].to_owned()),
+        let (core, suffix) = match trimmed.split_once('-') {
+            Some((head, tail)) => (head, format!("-{tail}")),
             None => (trimmed, String::new()),
         };
 
@@ -97,6 +108,16 @@ fn extract_cargo_toml_version(toml: &str) -> Result<String, String> {
     Err("Could not find [package] version in Cargo.toml".to_owned())
 }
 
+fn splice_str(line: &str, idx: usize, old_len: usize, new_val: &str) -> Option<String> {
+    let head = line.get(..idx)?;
+    let tail = line.get(idx.saturating_add(old_len)..)?;
+    let mut updated = String::with_capacity(line.len() + new_val.len());
+    updated.push_str(head);
+    updated.push_str(new_val);
+    updated.push_str(tail);
+    Some(updated)
+}
+
 fn replace_once_in_section(
     content: &str,
     section_header: &str,
@@ -124,11 +145,8 @@ fn replace_once_in_section(
             && !replaced
             && trimmed == match_line
             && let Some(idx) = line.find(old_val)
+            && let Some(updated) = splice_str(line, idx, old_val.len(), new_val)
         {
-            let mut updated = String::with_capacity(line.len() + new_val.len());
-            updated.push_str(&line[..idx]);
-            updated.push_str(new_val);
-            updated.push_str(&line[idx + old_val.len()..]);
             out.push(updated);
             replaced = true;
             continue;
@@ -177,11 +195,8 @@ fn update_cargo_lock(content: &str, old_ver: &str, new_ver: &str) -> Result<Stri
             && !replaced
             && trimmed == expected_ver_line
             && let Some(idx) = line.find(old_ver)
+            && let Some(updated) = splice_str(line, idx, old_ver.len(), new_ver)
         {
-            let mut updated = String::with_capacity(line.len() + new_ver.len());
-            updated.push_str(&line[..idx]);
-            updated.push_str(new_ver);
-            updated.push_str(&line[idx + old_ver.len()..]);
             out.push(updated);
             replaced = true;
             continue;
@@ -212,16 +227,13 @@ fn update_swagger_version(
         return Err(format!("Failed to find {needle} in {file_label}"));
     };
 
-    let mut updated = String::with_capacity(content.len() + new_ver.len());
-    updated.push_str(&content[..idx]);
-    updated.push_str(&replacement);
-    updated.push_str(&content[idx + needle.len()..]);
-    Ok(updated)
+    splice_str(content, idx, needle.len(), &replacement)
+        .ok_or_else(|| format!("Invalid UTF-8 slice boundary in {file_label}"))
 }
 
 fn run(args: &[String]) -> Result<(), String> {
     let mut dry_run = false;
-    let mut explicit_version: Option<String> = None;
+    let mut explicit_version: Option<&str> = None;
 
     for arg in args {
         if arg == "--dry-run" || arg == "-n" {
@@ -232,7 +244,7 @@ fn run(args: &[String]) -> Result<(), String> {
         } else if arg.starts_with('-') {
             return Err(format!("Unknown flag: {arg}"));
         } else if explicit_version.is_none() {
-            explicit_version = Some(arg.clone());
+            explicit_version = Some(arg.as_str());
         } else {
             return Err(format!("Unexpected argument: {arg}"));
         }
@@ -249,7 +261,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let parsed_old = SemverParts::parse(&old_version)?;
 
     let new_version = match explicit_version {
-        Some(v) => SemverParts::parse(&v)?.format(),
+        Some(v) => SemverParts::parse(v)?.format(),
         None => parsed_old.bump_patch().format(),
     };
 

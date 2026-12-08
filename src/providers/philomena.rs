@@ -89,22 +89,20 @@ fn parse_philomena_posts(bytes: &[u8], host: &str) -> Result<Vec<Post>, AppError
     };
 
     let mut posts = Vec::with_capacity(raw.images.len());
-    for img in raw.images {
-        let Some(full_url) = img.representations.get("full").filter(|s| !s.is_empty()) else {
+    for mut img in raw.images {
+        let Some(full_url) = img.representations.remove("full").filter(|s| !s.is_empty()) else {
             continue;
         };
         let sample_url = img
             .representations
-            .get("large")
+            .remove("large")
             .filter(|s| !s.is_empty())
-            .unwrap_or(full_url)
-            .clone();
+            .unwrap_or_else(|| full_url.clone());
         let preview_url = img
             .representations
-            .get("thumb")
+            .remove("thumb")
             .filter(|s| !s.is_empty())
-            .or_else(|| img.representations.get("thumb_small"))
-            .cloned()
+            .or_else(|| img.representations.remove("thumb_small"))
             .unwrap_or_default();
         let source = img.source_urls.into_iter().next().unwrap_or_default();
 
@@ -118,7 +116,7 @@ fn parse_philomena_posts(bytes: &[u8], host: &str) -> Result<Vec<Post>, AppError
         posts.push(Post {
             id: img.id,
             directory: String::new(),
-            file_url: full_url.clone(),
+            file_url: full_url,
             preview_url,
             sample_url,
             matoi_file_url: String::new(),

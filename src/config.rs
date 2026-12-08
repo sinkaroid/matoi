@@ -45,6 +45,7 @@ pub struct Config {
 
 impl Config {
     pub fn load() -> Result<Self, String> {
+        // Best-effort .env loading; container/CI deployments rely solely on process env.
         let _ = dotenvy::dotenv();
         Self::from_env_vars(|k| env::var(k).ok())
     }

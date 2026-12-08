@@ -69,7 +69,10 @@ fn validate_media_url(provider: ProviderKind, parsed: &Url) -> Result<(), AppErr
     if !allowed.is_empty() {
         let domain_ok = allowed.iter().any(|suffix| {
             let clean = suffix.trim_start_matches('.');
-            host == clean || host.ends_with(&format!(".{clean}"))
+            host == clean
+                || host
+                    .strip_suffix(clean)
+                    .is_some_and(|prefix| prefix.ends_with('.'))
         });
         if !domain_ok {
             return Err(AppError::BadRequest(
@@ -167,7 +170,7 @@ fn build_realbooru_candidates(parsed: &Url) -> Vec<String> {
     let original_ext = path_str
         .rsplit('/')
         .next()
-        .and_then(|file| file.rfind('.').map(|idx| &file[idx..]))
+        .and_then(|file| file.rfind('.').and_then(|idx| file.get(idx..)))
         .unwrap_or("");
 
     let extensions = [
@@ -189,12 +192,13 @@ fn build_realbooru_candidates(parsed: &Url) -> Vec<String> {
         tried.push(ext);
 
         let new_path = if !original_ext.is_empty() {
-            if let Some(pos) = path_str.rfind(original_ext) {
-                format!(
-                    "{}{ext}{}",
-                    &path_str[..pos],
-                    &path_str[pos + original_ext.len()..]
+            if let Some(pos) = path_str.rfind(original_ext)
+                && let (Some(head), Some(tail)) = (
+                    path_str.get(..pos),
+                    path_str.get(pos.saturating_add(original_ext.len())..),
                 )
+            {
+                format!("{head}{ext}{tail}")
             } else {
                 format!("{path_str}{ext}")
             }

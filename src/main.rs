@@ -1,5 +1,16 @@
 #![recursion_limit = "512"]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::undocumented_unsafe_blocks,
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::clone_on_ref_ptr
+    )
+)]
 
 mod cache;
 mod config;
@@ -47,6 +58,7 @@ async fn main() {
     if cfg.enable_logs {
         let filter =
             std::env::var("RUST_LOG").unwrap_or_else(|_| "info,tower_http=info".to_owned());
+        // Best-effort single global subscriber registration; harmless if already initialized in tests.
         let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
     }
 
