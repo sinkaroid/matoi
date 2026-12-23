@@ -1,5 +1,5 @@
 use axum::Router;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::middleware::{Next, from_fn_with_state};
 use axum::routing::{get, post};
@@ -7,8 +7,8 @@ use tower_http::cors::CorsLayer;
 
 use crate::graphql::{graphql_handler, graphql_playground};
 use crate::handlers::{
-    CompletionQuery, PostsQuery, completion_for_provider, home, metrics, ping, posts_for_provider,
-    swagger_json, swagger_ui,
+    CompletionQuery, PostsQuery, completion_for_provider, home, metrics, ping, post_for_provider,
+    posts_for_provider, swagger_json, swagger_ui,
 };
 use crate::middleware::{prometheus_middleware, require_api_key};
 use crate::providers::ProviderKind;
@@ -26,6 +26,14 @@ pub fn build_router(state: AppState) -> Router {
                 get(
                     move |st: State<AppState>, h: HeaderMap, q: Query<PostsQuery>| async move {
                         posts_for_provider(provider, st, h, q).await
+                    },
+                ),
+            )
+            .route(
+                &format!("/{slug}/post/{{id}}"),
+                get(
+                    move |st: State<AppState>, h: HeaderMap, id: Path<String>| async move {
+                        post_for_provider(provider, st, h, id).await
                     },
                 ),
             )
@@ -186,7 +194,7 @@ mod tests {
             .unwrap();
         assert_eq!(ssrf.status(), reqwest::StatusCode::BAD_REQUEST);
 
-        // 4. Query completion requires tags parameter
+        // 4. Query completion requires tags parameter & post endpoint validates id
         let bad_qc = client
             .get(format!(
                 "{base}/api/danbooru/query_completion?api_key=test-key-secret"
@@ -195,6 +203,22 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(bad_qc.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_post_unauth = client
+            .get(format!("{base}/api/danbooru/post/12707421"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_post_unauth.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let bad_post_id = client
+            .get(format!(
+                "{base}/api/danbooru/post/invalid?api_key=test-key-secret"
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_post_id.status(), reqwest::StatusCode::BAD_REQUEST);
 
         // 5. /metrics exports Prometheus format with normalized route labels
         let metrics_resp = client

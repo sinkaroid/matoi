@@ -73,6 +73,58 @@
                 }
             }
         },
+        "/api/danbooru/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from danbooru with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "danbooru"
+                ],
+                "summary": "Fetch single post from danbooru",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/danbooru/posts": {
             "get": {
                 "security": [
@@ -226,6 +278,58 @@
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/derpibooru/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from derpibooru with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "derpibooru"
+                ],
+                "summary": "Fetch single post from derpibooru",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
                         }
                     }
                 }
@@ -389,6 +493,58 @@
                 }
             }
         },
+        "/api/e621/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from e621 with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "e621"
+                ],
+                "summary": "Fetch single post from e621",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/e621/posts": {
             "get": {
                 "security": [
@@ -542,6 +698,58 @@
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e926/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from e926 with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "e926"
+                ],
+                "summary": "Fetch single post from e926",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
                         }
                     }
                 }
@@ -705,6 +913,58 @@
                 }
             }
         },
+        "/api/furbooru/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from furbooru with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "furbooru"
+                ],
+                "summary": "Fetch single post from furbooru",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/furbooru/posts": {
             "get": {
                 "security": [
@@ -858,6 +1118,58 @@
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/gelbooru/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from gelbooru with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "gelbooru"
+                ],
+                "summary": "Fetch single post from gelbooru",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
                         }
                     }
                 }
@@ -1057,6 +1369,58 @@
                 }
             }
         },
+        "/api/hypnohub/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from hypnohub with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "hypnohub"
+                ],
+                "summary": "Fetch single post from hypnohub",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/hypnohub/posts": {
             "get": {
                 "security": [
@@ -1212,6 +1576,58 @@
                 }
             }
         },
+        "/api/konachan_com/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from konachan_com with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "konachan_com"
+                ],
+                "summary": "Fetch single post from konachan_com",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/konachan_com/posts": {
             "get": {
                 "security": [
@@ -1362,6 +1778,58 @@
                         "description": "Failed to proxy media",
                         "schema": {
                             "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/konachan_net/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from konachan_net with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "konachan_net"
+                ],
+                "summary": "Fetch single post from konachan_net",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
                         }
                     }
                 }
@@ -1523,6 +1991,58 @@
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/api/realbooru/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from realbooru with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "realbooru"
+                ],
+                "summary": "Fetch single post from realbooru",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
                         }
                     }
                 }
@@ -1702,6 +2222,58 @@
                 }
             }
         },
+        "/api/rule34/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from rule34 with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "rule34"
+                ],
+                "summary": "Fetch single post from rule34",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/rule34/posts": {
             "get": {
                 "security": [
@@ -1851,6 +2423,58 @@
                         "description": "Failed to proxy media",
                         "schema": {
                             "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/safebooru/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from safebooru with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "safebooru"
+                ],
+                "summary": "Fetch single post from safebooru",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
                         }
                     }
                 }
@@ -2014,6 +2638,58 @@
                 }
             }
         },
+        "/api/tbib/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from tbib with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tbib"
+                ],
+                "summary": "Fetch single post from tbib",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/tbib/posts": {
             "get": {
                 "security": [
@@ -2163,6 +2839,58 @@
                         "description": "Failed to proxy media",
                         "schema": {
                             "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/xbooru/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from xbooru with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "xbooru"
+                ],
+                "summary": "Fetch single post from xbooru",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
                         }
                     }
                 }
@@ -2323,6 +3051,58 @@
                 }
             }
         },
+        "/api/yandere/post/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches a single post by ID from yandere with categorized tag breakdown (artists, characters, copyrights) and uploader.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "yandere"
+                ],
+                "summary": "Fetch single post from yandere",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Numeric post ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid post ID",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Post not found",
+                        "schema": {
+                            "$ref": "#/definitions/PostResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Upstream error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/yandere/posts": {
             "get": {
                 "security": [
@@ -2454,6 +3234,25 @@
                 }
             }
         },
+        "/metrics": {
+            "get": {
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Prometheus telemetry metrics",
+                "responses": {
+                    "200": {
+                        "description": "Prometheus exposition format metrics",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/ping": {
             "get": {
                 "produces": [
@@ -2477,25 +3276,6 @@
                             "additionalProperties": {
                                 "type": "string"
                             }
-                        }
-                    }
-                }
-            }
-        },
-        "/metrics": {
-            "get": {
-                "produces": [
-                    "text/plain"
-                ],
-                "tags": [
-                    "system"
-                ],
-                "summary": "Prometheus telemetry metrics",
-                "responses": {
-                    "200": {
-                        "description": "Prometheus exposition format metrics",
-                        "schema": {
-                            "type": "string"
                         }
                     }
                 }
@@ -2749,6 +3529,24 @@
         "Post": {
             "type": "object",
             "properties": {
+                "artists": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "characters": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "copyrights": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "directory": {
                     "type": "string"
                 },
@@ -2794,6 +3592,23 @@
                     "items": {
                         "type": "string"
                     }
+                },
+                "uploader": {
+                    "type": "string"
+                }
+            }
+        },
+        "PostResponse": {
+            "type": "object",
+            "properties": {
+                "post": {
+                    "$ref": "#/definitions/Post"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "success": {
+                    "type": "boolean"
                 }
             }
         }

@@ -6,13 +6,26 @@ use url::Url;
 use crate::error::AppError;
 use crate::models::Post;
 use crate::providers::common::{
-    elem_first, fetch_bytes, select_all, static_selector, unescape_eiyuu_tag,
+    elem_first, fetch_bytes, fetch_bytes_optional, push_unique, select_all, select_first,
+    static_selector, unescape_eiyuu_tag,
 };
 use crate::state::AppState;
 
 static THUMB_SEL: LazyLock<Option<Selector>> = LazyLock::new(|| static_selector("div.col.thumb"));
 
 static IMG_SEL: LazyLock<Option<Selector>> = LazyLock::new(|| static_selector("img"));
+
+static RB_DETAIL_TAG_SEL: LazyLock<Option<Selector>> =
+    LazyLock::new(|| static_selector("a[href*=\"s=list\"][href*=\"tags=\"]"));
+
+static RB_MEDIA_SEL: LazyLock<Option<Selector>> = LazyLock::new(|| {
+    static_selector(
+        "video source[src*=\"/images/\"], img#image[src], img[src*=\"/images/\"], a[href*=\"/images/\"]",
+    )
+});
+
+static RB_SCORE_SEL: LazyLock<Option<Selector>> =
+    LazyLock::new(|| static_selector("span[id^=\"psc\"]"));
 
 pub async fn fetch_realbooru(
     state: &AppState,
@@ -123,11 +136,136 @@ fn extract_realbooru_posts(html: &str) -> Vec<Post> {
             source: String::new(),
             image,
             tags,
+            artists: Vec::new(),
+            characters: Vec::new(),
+            copyrights: Vec::new(),
+            uploader: String::new(),
             link: format!("https://realbooru.com/index.php?page=post&s=view&id={id}"),
         });
     }
 
     posts
+}
+
+pub async fn fetch_realbooru_post(state: &AppState, id: i64) -> Result<Option<Post>, AppError> {
+    let url = format!("https://realbooru.com/index.php?page=post&s=view&id={id}");
+    let Some(bytes) = fetch_bytes_optional(state, &url, None, false).await? else {
+        return Ok(None);
+    };
+    let html = String::from_utf8_lossy(&bytes);
+    Ok(parse_realbooru_post_html(&html, id))
+}
+
+fn normalize_realbooru_media_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with("new/") {
+        return String::new();
+    }
+    let normalized = trimmed.replace("//images/", "/images/");
+    if normalized.starts_with("//") {
+        format!("https:{normalized}")
+    } else if normalized.starts_with('/') {
+        format!("https://realbooru.com{normalized}")
+    } else {
+        normalized
+    }
+}
+
+fn parse_realbooru_post_html(html: &str, id: i64) -> Option<Post> {
+    let doc = Html::parse_document(html);
+
+    let mut file_url = String::new();
+    for el in select_all(&doc, &RB_MEDIA_SEL) {
+        if let Some(raw) = el.value().attr("src").or_else(|| el.value().attr("href")) {
+            let candidate = normalize_realbooru_media_url(raw);
+            if candidate.contains("/images/") {
+                file_url = candidate;
+                break;
+            }
+        }
+    }
+    if file_url.is_empty() {
+        return None;
+    }
+
+    let mut tags = Vec::new();
+    let mut artists = Vec::new();
+    let mut characters = Vec::new();
+    let mut copyrights = Vec::new();
+
+    for link in select_all(&doc, &RB_DETAIL_TAG_SEL) {
+        let Some(href) = link.value().attr("href") else {
+            continue;
+        };
+        let Some((_, raw_tag)) = href.split_once("tags=") else {
+            continue;
+        };
+        let tag = unescape_eiyuu_tag(raw_tag.split('&').next().unwrap_or(raw_tag));
+        if tag.is_empty() {
+            continue;
+        }
+        let class_attr = link.value().attr("class").unwrap_or_default();
+        if class_attr.contains("artist") {
+            push_unique(&mut artists, tag.clone());
+        } else if class_attr.contains("character") {
+            push_unique(&mut characters, tag.clone());
+        } else if class_attr.contains("copyright") {
+            push_unique(&mut copyrights, tag.clone());
+        }
+        push_unique(&mut tags, tag);
+    }
+
+    let score = select_first(&doc, &RB_SCORE_SEL)
+        .map(|el| {
+            let text: String = el.text().collect();
+            text.trim().parse::<i64>().unwrap_or(0)
+        })
+        .unwrap_or(0);
+
+    let (directory, image) = if let Ok(parsed) = Url::parse(&file_url) {
+        let mut segments = parsed.path().rsplit('/');
+        match (
+            segments.next(),
+            segments.next(),
+            segments.next(),
+            segments.next(),
+        ) {
+            (Some(p1), Some(p2), Some(p3), Some(_)) => (format!("{p3}/{p2}"), p1.to_owned()),
+            (Some(p1), Some(p2), Some(_), None) => (p2.to_owned(), p1.to_owned()),
+            _ => (String::new(), String::new()),
+        }
+    } else {
+        (String::new(), String::new())
+    };
+
+    let preview_url = if !directory.is_empty()
+        && let Some((stem, _)) = image.rsplit_once('.')
+    {
+        format!("https://realbooru.com/thumbnails/{directory}/thumbnail_{stem}.jpg")
+    } else {
+        String::new()
+    };
+
+    Some(Post {
+        id,
+        directory,
+        file_url: file_url.clone(),
+        preview_url,
+        sample_url: file_url,
+        matoi_file_url: String::new(),
+        matoi_preview_url: String::new(),
+        matoi_sample_url: String::new(),
+        rating: "q".to_owned(),
+        score,
+        source: String::new(),
+        image,
+        tags,
+        artists,
+        characters,
+        copyrights,
+        uploader: String::new(),
+        link: format!("https://realbooru.com/index.php?page=post&s=view&id={id}"),
+    })
 }
 
 pub async fn complete_realbooru(state: &AppState, query: &str) -> Result<Vec<String>, AppError> {
@@ -196,5 +334,35 @@ mod tests {
         assert_eq!(fallback_posts[0].tags, vec!["lesbian", "yuri"]);
         assert!(THUMB_SEL.is_some());
         assert!(IMG_SEL.is_some());
+        assert!(RB_DETAIL_TAG_SEL.is_some());
+        assert!(RB_MEDIA_SEL.is_some());
+        assert!(RB_SCORE_SEL.is_some());
+    }
+
+    #[test]
+    fn realbooru_parses_single_post_detail_html() {
+        let html = concat!(
+            "<html><body>",
+            "<a class=\"copyright\" href=\"index.php?page=post&amp;s=list&amp;tags=christmas\">christmas</a>",
+            "<a class=\"tag-type-artist\" href=\"index.php?page=post&amp;s=list&amp;tags=some_artist\">some_artist</a>",
+            "<a class=\"tag-type-general\" href=\"index.php?page=post&amp;s=list&amp;tags=yuri\">yuri</a>",
+            "<span id=\"psc1019024\">11</span>",
+            "<video id=\"gelcomVideoPlayer\"><source src=\"https://realbooru.com//images/03/6f/036ffb2d8cf7150a49385c5f663d91d8.mp4\" type=\"video/mp4\" /></video>",
+            "</body></html>"
+        );
+        let post = parse_realbooru_post_html(html, 1_019_024).unwrap();
+        assert_eq!(post.id, 1_019_024);
+        assert_eq!(post.score, 11);
+        assert_eq!(
+            post.file_url,
+            "https://realbooru.com/images/03/6f/036ffb2d8cf7150a49385c5f663d91d8.mp4"
+        );
+        assert_eq!(
+            post.preview_url,
+            "https://realbooru.com/thumbnails/03/6f/thumbnail_036ffb2d8cf7150a49385c5f663d91d8.jpg"
+        );
+        assert_eq!(post.copyrights, vec!["christmas"]);
+        assert_eq!(post.artists, vec!["some_artist"]);
+        assert_eq!(post.tags, vec!["christmas", "some_artist", "yuri"]);
     }
 }

@@ -17,7 +17,22 @@ pub struct Post {
     pub source: String,
     pub image: String,
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub artists: Vec<String>,
+    #[serde(default)]
+    pub characters: Vec<String>,
+    #[serde(default)]
+    pub copyrights: Vec<String>,
+    #[serde(default)]
+    pub uploader: String,
     pub link: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PostResponse {
+    pub success: bool,
+    pub provider: &'static str,
+    pub post: Option<Post>,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::Deserialize;
 use url::Url;
 
@@ -5,10 +7,23 @@ use crate::error::AppError;
 use crate::models::Post;
 use crate::providers::ProviderKind;
 use crate::providers::common::{
-    EiyuuTableMode, do_flaresolverr_request, extract_body_text, extract_dir_and_image, fetch_bytes,
-    fetch_html_with_fs_fallback, map_rating_standard, parse_eiyuu_tags, split_tags,
+    EiyuuTableMode, deserialize_null_default_string, do_flaresolverr_request, extract_body_text,
+    extract_dir_and_image, fetch_bytes, fetch_html_with_fs_fallback, map_rating_standard,
+    parse_eiyuu_tags,
 };
 use crate::state::AppState;
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum MoebooruEnvelope {
+    V2 {
+        #[serde(default)]
+        posts: Vec<MoebooruRawPost>,
+        #[serde(default)]
+        tags: HashMap<String, String>,
+    },
+    Array(Vec<MoebooruRawPost>),
+}
 
 #[derive(Deserialize)]
 struct MoebooruRawPost {
@@ -25,8 +40,10 @@ struct MoebooruRawPost {
     rating: String,
     #[serde(default)]
     score: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default_string")]
     source: String,
+    #[serde(default, deserialize_with = "deserialize_null_default_string")]
+    author: String,
 }
 
 fn host_and_fs(provider: ProviderKind) -> Result<(&'static str, bool), AppError> {
@@ -41,14 +58,14 @@ fn host_and_fs(provider: ProviderKind) -> Result<(&'static str, bool), AppError>
     }
 }
 
-pub async fn fetch_moebooru(
-    provider: ProviderKind,
+async fn fetch_moebooru_query(
+    host: &str,
+    supports_fs: bool,
     state: &AppState,
     tags: &str,
     limit: usize,
     page: usize,
 ) -> Result<Vec<Post>, AppError> {
-    let (host, supports_fs) = host_and_fs(provider)?;
     let mut url = Url::parse(&format!("https://{host}/post.json"))
         .map_err(|e| AppError::Internal(format!("Invalid {host} URL: {e}")))?;
     {
@@ -56,6 +73,8 @@ pub async fn fetch_moebooru(
         q.append_pair("tags", tags);
         q.append_pair("limit", &limit.to_string());
         q.append_pair("page", &page.to_string());
+        q.append_pair("api_version", "2");
+        q.append_pair("include_tags", "1");
     }
 
     let bytes = match fetch_bytes(state, url.as_str(), None, true).await {
@@ -76,17 +95,64 @@ pub async fn fetch_moebooru(
     parse_moebooru_posts(&bytes, host)
 }
 
+pub async fn fetch_moebooru(
+    provider: ProviderKind,
+    state: &AppState,
+    tags: &str,
+    limit: usize,
+    page: usize,
+) -> Result<Vec<Post>, AppError> {
+    let (host, supports_fs) = host_and_fs(provider)?;
+    fetch_moebooru_query(host, supports_fs, state, tags, limit, page).await
+}
+
+pub async fn fetch_moebooru_post(
+    provider: ProviderKind,
+    state: &AppState,
+    id: i64,
+) -> Result<Option<Post>, AppError> {
+    let (host, supports_fs) = host_and_fs(provider)?;
+    let query_tag = format!("id:{id}");
+    let mut posts = fetch_moebooru_query(host, supports_fs, state, &query_tag, 1, 1).await?;
+    if posts.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(posts.swap_remove(0)))
+}
+
 fn parse_moebooru_posts(bytes: &[u8], host: &str) -> Result<Vec<Post>, AppError> {
-    let Some(raw_posts) = serde_json::from_slice::<Option<Vec<MoebooruRawPost>>>(bytes)
+    let Some(envelope) = serde_json::from_slice::<Option<MoebooruEnvelope>>(bytes)
         .map_err(|e| AppError::BadGateway(format!("Failed to decode {host} JSON: {e}")))?
     else {
         return Ok(Vec::new());
+    };
+
+    let (raw_posts, tag_types) = match envelope {
+        MoebooruEnvelope::V2 { posts, tags } => (posts, tags),
+        MoebooruEnvelope::Array(posts) => (posts, HashMap::new()),
     };
 
     Ok(raw_posts
         .into_iter()
         .map(|rp| {
             let (directory, image) = extract_dir_and_image(&rp.file_url);
+            let mut tags = Vec::new();
+            let mut artists = Vec::new();
+            let mut characters = Vec::new();
+            let mut copyrights = Vec::new();
+
+            for raw_tag in rp.tags.split_whitespace() {
+                tags.push(raw_tag.to_owned());
+                if let Some(kind) = tag_types.get(raw_tag) {
+                    match kind.as_str() {
+                        "artist" => artists.push(raw_tag.to_owned()),
+                        "character" => characters.push(raw_tag.to_owned()),
+                        "copyright" => copyrights.push(raw_tag.to_owned()),
+                        _ => {}
+                    }
+                }
+            }
+
             Post {
                 id: rp.id,
                 directory,
@@ -100,7 +166,11 @@ fn parse_moebooru_posts(bytes: &[u8], host: &str) -> Result<Vec<Post>, AppError>
                 score: rp.score,
                 source: rp.source,
                 image,
-                tags: split_tags(&rp.tags),
+                tags,
+                artists,
+                characters,
+                copyrights,
+                uploader: rp.author,
                 link: format!("https://{host}/post/show/{}", rp.id),
             }
         })
@@ -167,5 +237,14 @@ mod tests {
 
         // Error case on invalid payload
         assert!(parse_moebooru_posts(b"<html>Just a moment...</html>", "yande.re").is_err());
+
+        // Live yande.re api_version=2&include_tags=1 single/list payload
+        let v2_json = br#"{"posts":[{"id":1273737,"tags":"denia garter haku89 lily_grace wuthering_waves yuri","author":"tagme","source":"","score":33,"file_url":"https://files.yande.re/image/a23b34b2a665d818657b12ec6ebb357a/yande.re%201273737%20denia%20yuri.png","preview_url":"https://assets.yande.re/data/preview/a2/3b/a23b34b2a665d818657b12ec6ebb357a.jpg","sample_url":"https://files.yande.re/sample/a23b34b2a665d818657b12ec6ebb357a/yande.re%201273737%20sample.jpg","rating":"e"}],"tags":{"denia":"character","garter":"general","haku89":"artist","lily_grace":"character","wuthering_waves":"copyright","yuri":"general"}}"#;
+        let v2_posts = parse_moebooru_posts(v2_json, "yande.re").unwrap();
+        assert_eq!(v2_posts.len(), 1);
+        assert_eq!(v2_posts[0].artists, vec!["haku89"]);
+        assert_eq!(v2_posts[0].characters, vec!["denia", "lily_grace"]);
+        assert_eq!(v2_posts[0].copyrights, vec!["wuthering_waves"]);
+        assert_eq!(v2_posts[0].uploader, "tagme");
     }
 }

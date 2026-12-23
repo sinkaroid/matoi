@@ -108,6 +108,28 @@ pub async fn get_posts(
     Ok(finalize_posts(posts, base_url, provider, shuffle))
 }
 
+pub async fn get_post(
+    state: &AppState,
+    provider: ProviderKind,
+    id: i64,
+    base_url: &str,
+) -> Result<Option<Post>, AppError> {
+    let cache_key = provider.post_cache_key(id);
+
+    if let Some(mut cached) = state.cache.get_json::<Post>(&cache_key).await {
+        resolve_matoi_urls(base_url, provider, std::slice::from_mut(&mut cached));
+        return Ok(Some(cached));
+    }
+
+    let Some(mut post) = provider.fetch_post(state, id).await? else {
+        return Ok(None);
+    };
+
+    state.cache.set_json(&cache_key, &post).await;
+    resolve_matoi_urls(base_url, provider, std::slice::from_mut(&mut post));
+    Ok(Some(post))
+}
+
 pub async fn get_query_completion(
     state: &AppState,
     provider: ProviderKind,

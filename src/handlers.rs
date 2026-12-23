@@ -1,16 +1,18 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use crate::config::APP_VERSION;
 use crate::error::AppError;
-use crate::models::{PostsResponse, QueryCompletionResponse};
+use crate::models::{PostResponse, PostsResponse, QueryCompletionResponse};
 use crate::providers::ProviderKind;
-use crate::service::{get_posts, get_query_completion, normalize_limit, resolve_base_url};
+use crate::service::{
+    get_post, get_posts, get_query_completion, normalize_limit, resolve_base_url,
+};
 use crate::state::AppState;
 
 #[derive(Serialize)]
@@ -314,6 +316,43 @@ pub async fn posts_for_provider(
             provider: provider.slug(),
             count: posts.len(),
             posts,
+        }),
+    )
+        .into_response())
+}
+
+pub async fn post_for_provider(
+    provider: ProviderKind,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> Result<Response, AppError> {
+    let id = raw_id
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|&n| n > 0)
+        .ok_or_else(|| AppError::BadRequest("Invalid post id parameter".to_owned()))?;
+
+    let base_url = resolve_base_url(&state.cfg, &headers);
+    let Some(post) = get_post(&state, provider, id, &base_url).await? else {
+        return Ok((
+            StatusCode::NOT_FOUND,
+            Json(PostResponse {
+                success: false,
+                provider: provider.slug(),
+                post: None,
+            }),
+        )
+            .into_response());
+    };
+
+    Ok((
+        StatusCode::OK,
+        Json(PostResponse {
+            success: true,
+            provider: provider.slug(),
+            post: Some(post),
         }),
     )
         .into_response())
