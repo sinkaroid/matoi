@@ -76,6 +76,7 @@ Stack: Rust (2024 Edition), Axum 0.8 + Tokio, Reqwest (singleton pool + streamin
 - Global permissive CORS enabled via `tower_http::cors::CorsLayer`.
 
 ### Models & JSON Consistency
-- Every provider endpoint wraps posts as `{"success": true, "provider": "...", "count": N, "posts": [...]}` with `models::Post`.
+- Every provider list endpoint wraps posts as `{"success": true, "provider": "...", "count": N, "posts": [...]}` with `models::Post` (additive `artists`, `characters`, `copyrights`, `uploader` with `#[serde(default)]` alongside flat `tags`).
+- Single-post detail (`GET /api/{provider}/post/{id}`) wraps `models::PostResponse` (`{"success": true, "provider": "...", "post": {...}}`, or HTTP **404** with `"post": null` when absent; **400** on invalid/non-positive ID).
 - Query completion returns `{"success": true, "tags": [...]}` and is **never cached**.
-- Empty results (`posts.is_empty()` or `tags.is_empty()`) return **HTTP 404** with `"success": false` and `[]` (never `null`).
+- Empty list/completion results (`posts.is_empty()` or `tags.is_empty()`) return **HTTP 404** with `"success": false` and `[]` (never `null`).
