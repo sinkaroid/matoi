@@ -14,6 +14,7 @@ tmp/
 .env.development.local
 .env.test.local
 .env.production.local
+docker-compose.yml
 
 # Agent configuration / learning models
 .agent/
