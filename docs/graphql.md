@@ -1,6 +1,6 @@
 # Matoi GraphQL Usage Guide
 
-GraphQL support is available as a single unified endpoint. It allows you to fetch exact fields you need without over-fetching or under-fetching, and supports querying both `posts` and `completion` simultaneously.
+GraphQL support is available as a single unified endpoint. It allows you to fetch exact fields you need without over-fetching or under-fetching, and supports querying `posts`, single `post(id)`, and `completion` simultaneously.
 
 **Endpoint:** `POST /api/graphql`
 **Headers Required:**
@@ -15,7 +15,7 @@ Currently supported providers: **All supported booru providers** (`danbooru`, `g
 The structure uses a nested object approach.
 
 ### Query Example (All-in-one)
-You can fetch both posts and tags completion in a single request:
+You can fetch posts, a single post by ID (with categorized tags and `uploader`), and tag completion in a single request:
 
 ```graphql
 query {
@@ -26,6 +26,17 @@ query {
       matoi_file_url
       rating
       tags
+      artists
+      characters
+      copyrights
+      uploader
+    }
+    post(id: 18495197) {
+      id
+      artists
+      characters
+      copyrights
+      uploader
     }
     completion(tags: "jeanne")
   }
