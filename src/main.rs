@@ -27,7 +27,7 @@ mod service;
 mod state;
 
 use std::net::{IpAddr, SocketAddr};
-use std::process;
+use std::process::ExitCode;
 
 use tokio::net::TcpListener;
 use tokio::signal;
@@ -36,68 +36,79 @@ use crate::config::{APP_VERSION, Config};
 use crate::router::build_router;
 use crate::state::AppState;
 
-#[tokio::main]
-async fn main() {
+fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if args
         .iter()
         .any(|a| a == "--version" || a == "-version" || a == "-V")
     {
         println!("sinkaroid/matoi v{APP_VERSION}");
-        return;
+        return ExitCode::SUCCESS;
     }
 
     let cfg = match Config::load() {
         Ok(c) => c,
         Err(err) => {
             eprintln!("Failed to load configuration: {err}");
-            process::exit(1);
+            return ExitCode::FAILURE;
         }
     };
 
     if cfg.enable_logs {
         let filter =
             std::env::var("RUST_LOG").unwrap_or_else(|_| "info,tower_http=info".to_owned());
-        // Best-effort single global subscriber registration; harmless if already initialized in tests.
-        let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
+        if let Err(err) = tracing_subscriber::fmt().with_env_filter(filter).try_init() {
+            eprintln!("Tracing subscriber initialization skipped: {err}");
+        }
     }
 
-    let state = match AppState::new(cfg.clone()).await {
-        Ok(st) => st,
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
         Err(err) => {
-            eprintln!("Failed to initialize application state: {err}");
-            process::exit(1);
+            eprintln!("Failed to build Tokio runtime: {err}");
+            return ExitCode::FAILURE;
         }
     };
+
+    if let Err(err) = runtime.block_on(run_server(cfg)) {
+        eprintln!("{err}");
+        return ExitCode::FAILURE;
+    }
+
+    ExitCode::SUCCESS
+}
+
+async fn run_server(cfg: Config) -> Result<(), String> {
+    let state = AppState::new(cfg.clone())
+        .await
+        .map_err(|err| format!("Failed to initialize application state: {err}"))?;
 
     state.metrics.spawn_collector(cfg.malloc_trim);
     state.cache.spawn_keepalive();
 
     let ip: IpAddr = cfg.host.parse().unwrap_or(IpAddr::from([0, 0, 0, 0]));
     let addr = SocketAddr::from((ip, cfg.port));
-    let listener = match TcpListener::bind(addr).await {
-        Ok(l) => l,
-        Err(err) => {
-            eprintln!("Failed to bind {addr}: {err}");
-            process::exit(1);
-        }
-    };
+    let listener = TcpListener::bind(addr)
+        .await
+        .map_err(|err| format!("Failed to bind {addr}: {err}"))?;
 
     tracing::info!("Starting server on {addr}");
     let app = build_router(state);
 
-    if let Err(err) = axum::serve(listener, app)
+    axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await
-    {
-        eprintln!("Server error: {err}");
-        process::exit(1);
-    }
+        .map_err(|err| format!("Server error: {err}"))
 }
 
 async fn shutdown_signal() {
     let ctrl_c = async {
-        let _ = signal::ctrl_c().await;
+        if let Err(err) = signal::ctrl_c().await {
+            tracing::warn!("Ctrl-C signal handler failed: {err}");
+        }
     };
 
     #[cfg(unix)]

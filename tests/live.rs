@@ -254,9 +254,51 @@ async fn check_provider_live(
         );
     }
 
+    // Single post detail check (/api/{provider}/post/{id})
+    if let Some(first_id) = posts[0].get("id").and_then(Value::as_i64) {
+        let single_url = format!("{base_url}/api/{provider}/post/{first_id}");
+        let single_resp = client
+            .get(&single_url)
+            .bearer_auth(api_key)
+            .send()
+            .await
+            .map_err(|e| format!("single post request failed: {e}"))?;
+        let single_status = single_resp.status();
+        if single_status.as_u16() == 502 {
+            let err_txt = single_resp.text().await.unwrap_or_default();
+            println!("[{provider}] Single post WARN (502): {err_txt}");
+        } else if !single_status.is_success() {
+            return Err(format!("single post status {single_status}"));
+        } else {
+            let sb: Value = single_resp
+                .json()
+                .await
+                .map_err(|e| format!("invalid single post JSON: {e}"))?;
+            let p = sb
+                .get("post")
+                .ok_or_else(|| format!("missing post object in {sb}"))?;
+            let artists_len = p
+                .get("artists")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            let chars_len = p
+                .get("characters")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            let copy_len = p
+                .get("copyrights")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            let uploader = p.get("uploader").and_then(Value::as_str).unwrap_or("");
+            println!(
+                "[{provider}] Single post {first_id} OK (artists={artists_len}, chars={chars_len}, copyrights={copy_len}, uploader={uploader:?})"
+            );
+        }
+    }
+
     // GraphQL check (per provider to stay well within complexity limits)
     let gql = format!(
-        "query {{ {provider} {{ posts(tags: \"{tag}\", limit: 3, page: 1) {{ id matoi_file_url }} completion(tags: \"jeanne\") }} }}"
+        "query {{ {provider} {{ posts(tags: \"{tag}\", limit: 3, page: 1) {{ id matoi_file_url artists uploader }} completion(tags: \"jeanne\") }} }}"
     );
     let gql_resp = client
         .post(format!("{base_url}/api/graphql"))

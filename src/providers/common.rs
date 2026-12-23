@@ -47,19 +47,54 @@ static BODY_SEL: LazyLock<Option<Selector>> = LazyLock::new(|| static_selector("
 
 static PRE_SEL: LazyLock<Option<Selector>> = LazyLock::new(|| static_selector("pre"));
 
+static BOORU_SIDEBAR_ITEM_SEL: LazyLock<Option<Selector>> =
+    LazyLock::new(|| static_selector("ul#tag-sidebar li"));
+
+static BOORU_SIDEBAR_POST_LINK_SEL: LazyLock<Option<Selector>> =
+    LazyLock::new(|| static_selector("a[href*=\"s=list\"][href*=\"tags=\"]"));
+
+static BOORU_PROFILE_LINK_SEL: LazyLock<Option<Selector>> =
+    LazyLock::new(|| static_selector("a[href*=\"s=profile\"][href*=\"uname=\"]"));
+
+static E6XX_TAG_ITEM_SEL: LazyLock<Option<Selector>> =
+    LazyLock::new(|| static_selector("section#tag-list li[data-category][data-name]"));
+
+#[derive(Debug, Default, Clone)]
+pub struct TagCategories {
+    pub artists: Vec<String>,
+    pub characters: Vec<String>,
+    pub copyrights: Vec<String>,
+    pub all_tags: Vec<String>,
+}
+
+impl TagCategories {
+    pub fn is_empty(&self) -> bool {
+        self.artists.is_empty()
+            && self.characters.is_empty()
+            && self.copyrights.is_empty()
+            && self.all_tags.is_empty()
+    }
+}
+
+pub fn push_unique(dst: &mut Vec<String>, tag: String) {
+    if !tag.is_empty() && !dst.iter().any(|existing| existing == &tag) {
+        dst.push(tag);
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum EiyuuTableMode {
     GelbooruFamily, // table.highlightable a, split on "&tags="
     MoebooruFamily, // table.highlightable td:nth-child(2) a, split on "tags="
 }
 
-pub async fn fetch_bytes(
+async fn send_upstream_get(
     state: &AppState,
     target_url: &str,
     basic_auth: Option<(&str, &str)>,
     accept_json: bool,
-) -> Result<Bytes, AppError> {
-    let resp = state
+) -> Result<reqwest::Response, AppError> {
+    state
         .send_with_direct_fallback(|client| {
             let mut req = client.get(target_url).timeout(Duration::from_secs(15));
             if !state.cfg.user_agent.is_empty() {
@@ -74,8 +109,16 @@ pub async fn fetch_bytes(
             req
         })
         .await
-        .map_err(|e| AppError::BadGateway(format!("Upstream request failed: {e}")))?;
+        .map_err(|e| AppError::BadGateway(format!("Upstream request failed: {e}")))
+}
 
+pub async fn fetch_bytes(
+    state: &AppState,
+    target_url: &str,
+    basic_auth: Option<(&str, &str)>,
+    accept_json: bool,
+) -> Result<Bytes, AppError> {
+    let resp = send_upstream_get(state, target_url, basic_auth, accept_json).await?;
     let status = resp.status();
     if !status.is_success() {
         return Err(AppError::BadGateway(format!(
@@ -86,6 +129,30 @@ pub async fn fetch_bytes(
 
     resp.bytes()
         .await
+        .map_err(|e| AppError::BadGateway(format!("Failed reading upstream body: {e}")))
+}
+
+pub async fn fetch_bytes_optional(
+    state: &AppState,
+    target_url: &str,
+    basic_auth: Option<(&str, &str)>,
+    accept_json: bool,
+) -> Result<Option<Bytes>, AppError> {
+    let resp = send_upstream_get(state, target_url, basic_auth, accept_json).await?;
+    let status = resp.status();
+    if status == reqwest::StatusCode::NOT_FOUND || status == reqwest::StatusCode::GONE {
+        return Ok(None);
+    }
+    if !status.is_success() {
+        return Err(AppError::BadGateway(format!(
+            "Unexpected status code from upstream: {}",
+            status.as_u16()
+        )));
+    }
+
+    resp.bytes()
+        .await
+        .map(Some)
         .map_err(|e| AppError::BadGateway(format!("Failed reading upstream body: {e}")))
 }
 
@@ -313,6 +380,128 @@ pub fn split_tags(raw: &str) -> Vec<String> {
     raw.split_whitespace().map(str::to_owned).collect()
 }
 
+fn slice_tag_block<'a>(html: &'a str, start_marker: &str, end_marker: &str) -> &'a str {
+    if let Some(start) = html.find(start_marker)
+        && let Some(tail) = html.get(start..)
+    {
+        if let Some(end_rel) = tail.find(end_marker)
+            && let Some(bounded) = tail.get(..end_rel.saturating_add(end_marker.len()))
+        {
+            return bounded;
+        }
+        return tail;
+    }
+    html
+}
+
+/// Parses Danbooru/Gelbooru-family `ul#tag-sidebar` HTML and optional `uname=` profile uploader link.
+pub fn parse_booru_post_details(html: &str) -> (TagCategories, String) {
+    let pruned = slice_tag_block(html, "<ul id=\"tag-sidebar\"", "</ul>");
+    let mut cats = extract_booru_sidebar_categories(pruned);
+    if cats.is_empty() && pruned.len() < html.len() {
+        cats = extract_booru_sidebar_categories(html);
+    }
+
+    let uploader = extract_booru_uploader(html);
+    (cats, uploader)
+}
+
+fn extract_booru_sidebar_categories(html: &str) -> TagCategories {
+    let doc = Html::parse_document(html);
+    let mut cats = TagCategories::default();
+
+    for li in select_all(&doc, &BOORU_SIDEBAR_ITEM_SEL) {
+        let class_attr = li.value().attr("class").unwrap_or_default();
+        let Some(link) = elem_first(&li, &BOORU_SIDEBAR_POST_LINK_SEL) else {
+            continue;
+        };
+        let Some(href) = link.value().attr("href") else {
+            continue;
+        };
+        let Some((_, raw_tag)) = href.split_once("tags=") else {
+            continue;
+        };
+        let tag = unescape_eiyuu_tag(raw_tag.split('&').next().unwrap_or(raw_tag));
+        if tag.is_empty() {
+            continue;
+        }
+
+        if class_attr.contains("tag-type-artist") {
+            push_unique(&mut cats.artists, tag.clone());
+        } else if class_attr.contains("tag-type-character") {
+            push_unique(&mut cats.characters, tag.clone());
+        } else if class_attr.contains("tag-type-copyright") {
+            push_unique(&mut cats.copyrights, tag.clone());
+        }
+        push_unique(&mut cats.all_tags, tag);
+    }
+
+    cats
+}
+
+fn extract_booru_uploader(html: &str) -> String {
+    let pruned = slice_tag_block(html, "Statistics", "</ul>");
+    let uploader = extract_uploader_from_slice(pruned);
+    if uploader.is_empty() && pruned.len() < html.len() {
+        return extract_uploader_from_slice(html);
+    }
+    uploader
+}
+
+fn extract_uploader_from_slice(html: &str) -> String {
+    let doc = Html::parse_document(html);
+    let Some(el) = select_first(&doc, &BOORU_PROFILE_LINK_SEL) else {
+        return String::new();
+    };
+    let text: String = el.text().collect();
+    let trimmed = text.trim();
+    if !trimmed.is_empty() {
+        return trimmed.to_owned();
+    }
+    el.value()
+        .attr("href")
+        .and_then(|h| h.split_once("uname="))
+        .map(|(_, u)| unescape_eiyuu_tag(u.split('&').next().unwrap_or(u)))
+        .unwrap_or_default()
+}
+
+/// Parses e621/e926 HTML `<section id="tag-list">` entries into categorized tag lists.
+pub fn parse_e6xx_post_tag_categories(html: &str) -> TagCategories {
+    let pruned = slice_tag_block(html, "<section id=\"tag-list\"", "</section>");
+    let mut cats = extract_e6xx_tag_categories(pruned);
+    if cats.is_empty() && pruned.len() < html.len() {
+        cats = extract_e6xx_tag_categories(html);
+    }
+    cats
+}
+
+fn extract_e6xx_tag_categories(html: &str) -> TagCategories {
+    let doc = Html::parse_document(html);
+    let mut cats = TagCategories::default();
+
+    for li in select_all(&doc, &E6XX_TAG_ITEM_SEL) {
+        let Some(cat) = li.value().attr("data-category") else {
+            continue;
+        };
+        let Some(name) = li.value().attr("data-name") else {
+            continue;
+        };
+        let tag = name.trim().to_owned();
+        if tag.is_empty() {
+            continue;
+        }
+        match cat {
+            "artist" => push_unique(&mut cats.artists, tag.clone()),
+            "character" => push_unique(&mut cats.characters, tag.clone()),
+            "copyright" => push_unique(&mut cats.copyrights, tag.clone()),
+            _ => {}
+        }
+        push_unique(&mut cats.all_tags, tag);
+    }
+
+    cats
+}
+
 pub fn deserialize_string_or_int<'de, D>(deserializer: D) -> Result<String, D::Error>
 where
     D: Deserializer<'de>,
@@ -332,6 +521,13 @@ where
         Some(StringOrInt::UInt(v)) => Ok(v.to_string()),
         Some(StringOrInt::Null) | None => Ok(String::new()),
     }
+}
+
+pub fn deserialize_null_default_string<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 pub fn deserialize_i64_flexible<'de, D>(deserializer: D) -> Result<i64, D::Error>
@@ -407,5 +603,47 @@ mod tests {
         assert!(HIGHLIGHTABLE_COL2_LINKS.is_some());
         assert!(BODY_SEL.is_some());
         assert!(PRE_SEL.is_some());
+        assert!(BOORU_SIDEBAR_ITEM_SEL.is_some());
+        assert!(BOORU_SIDEBAR_POST_LINK_SEL.is_some());
+        assert!(BOORU_PROFILE_LINK_SEL.is_some());
+        assert!(E6XX_TAG_ITEM_SEL.is_some());
+    }
+
+    #[test]
+    fn parses_live_booru_sidebar_and_e621_tag_list_html() {
+        let safebooru_detail = concat!(
+            "<html><body><ul id=\"tag-sidebar\">",
+            "<li class=\"tag-type-copyright tag\"><a href=\"index.php?page=wiki\">?</a> <a href=\"index.php?page=post&amp;s=list&amp;tags=bang_dream%21\">bang_dream!</a></li>",
+            "<li class=\"tag-type-character tag\"><a href=\"index.php?page=post&amp;s=list&amp;tags=maple_%28bofuri%29\">maple_(bofuri)</a></li>",
+            "<li class=\"tag-type-artist tag\"><a href=\"index.php?page=post&amp;s=list&amp;tags=shieol1\">shieol1</a></li>",
+            "<li class=\"tag-type-general tag\"><a href=\"index.php?page=post&amp;s=list&amp;tags=2girls\">2girls</a></li>",
+            "</ul><h5>Statistics</h5><ul><li>Posted: 2026-12-23<br /> by <a href=\"index.php?page=account&amp;s=profile&amp;uname=danbooru\">danbooru</a></li></ul></body></html>"
+        );
+        let (cats, uploader) = parse_booru_post_details(safebooru_detail);
+        assert_eq!(cats.artists, vec!["shieol1"]);
+        assert_eq!(cats.characters, vec!["maple_(bofuri)"]);
+        assert_eq!(cats.copyrights, vec!["bang_dream!"]);
+        assert_eq!(
+            cats.all_tags,
+            vec!["bang_dream!", "maple_(bofuri)", "shieol1", "2girls"]
+        );
+        assert_eq!(uploader, "danbooru");
+
+        let e621_html = concat!(
+            "<html><body><section id=\"tag-list\">",
+            "<li class=\"tag-list-item tag-artist\" data-name=\"luck_m3nn\" data-category=\"artist\"></li>",
+            "<li class=\"tag-list-item tag-character\" data-name=\"renamon\" data-category=\"character\"></li>",
+            "<li class=\"tag-list-item tag-copyright\" data-name=\"digimon\" data-category=\"copyright\"></li>",
+            "<li class=\"tag-list-item tag-general\" data-name=\"solo\" data-category=\"general\"></li>",
+            "</section></body></html>"
+        );
+        let e6_cats = parse_e6xx_post_tag_categories(e621_html);
+        assert_eq!(e6_cats.artists, vec!["luck_m3nn"]);
+        assert_eq!(e6_cats.characters, vec!["renamon"]);
+        assert_eq!(e6_cats.copyrights, vec!["digimon"]);
+        assert_eq!(
+            e6_cats.all_tags,
+            vec!["luck_m3nn", "renamon", "digimon", "solo"]
+        );
     }
 }

@@ -10,7 +10,9 @@ use serde::Deserialize;
 use crate::error::AppError;
 use crate::models::Post;
 use crate::providers::ProviderKind;
-use crate::service::{get_posts, get_query_completion, normalize_limit, resolve_base_url};
+use crate::service::{
+    get_post, get_posts, get_query_completion, normalize_limit, resolve_base_url,
+};
 use crate::state::AppState;
 
 pub type MatoiSchema = Schema<QueryRoot, EmptyMutation, EmptySubscription>;
@@ -21,6 +23,12 @@ pub struct QueryRoot;
 
 #[derive(Clone, Copy)]
 struct ProviderNode(ProviderKind);
+
+fn base_url_from_ctx<'a>(ctx: &'a Context<'_>) -> &'a str {
+    ctx.data_opt::<BaseUrl>()
+        .map(|b| b.0.as_str())
+        .unwrap_or("")
+}
 
 #[Object]
 impl ProviderNode {
@@ -33,10 +41,7 @@ impl ProviderNode {
         shuffle: Option<bool>,
     ) -> async_graphql::Result<Vec<Post>> {
         let state = ctx.data::<AppState>()?;
-        let base_url = ctx
-            .data_opt::<BaseUrl>()
-            .map(|b| b.0.as_str())
-            .unwrap_or("");
+        let base_url = base_url_from_ctx(ctx);
 
         let raw_limit = limit.and_then(|l| usize::try_from(l).ok());
         let effective_limit = normalize_limit(&state.cfg, raw_limit);
@@ -58,6 +63,18 @@ impl ProviderNode {
         .map_err(|e| async_graphql::Error::new(e.to_string()))?;
 
         Ok(posts)
+    }
+
+    async fn post(&self, ctx: &Context<'_>, id: i64) -> async_graphql::Result<Option<Post>> {
+        if id <= 0 {
+            return Err(async_graphql::Error::new("Invalid post id"));
+        }
+        let state = ctx.data::<AppState>()?;
+        let base_url = base_url_from_ctx(ctx);
+
+        get_post(state, self.0, id, base_url)
+            .await
+            .map_err(|e| async_graphql::Error::new(e.to_string()))
     }
 
     async fn completion(
@@ -251,6 +268,11 @@ mod tests {
             "derpibooru:",
             "realbooru:",
             "matoi_file_url:",
+            "artists:",
+            "characters:",
+            "copyrights:",
+            "uploader:",
+            "post(id:",
         ] {
             assert!(sdl.contains(field), "missing GraphQL field {field} in SDL");
         }

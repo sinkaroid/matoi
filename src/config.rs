@@ -45,8 +45,12 @@ pub struct Config {
 
 impl Config {
     pub fn load() -> Result<Self, String> {
-        // Best-effort .env loading; container/CI deployments rely solely on process env.
-        let _ = dotenvy::dotenv();
+        // Container/CI deployments may omit `.env`; warn only on unexpected I/O/parse failures.
+        if let Err(err) = dotenvy::dotenv()
+            && !err.not_found()
+        {
+            eprintln!("Warning: failed to load .env file: {err}");
+        }
         Self::from_env_vars(|k| env::var(k).ok())
     }
 
@@ -176,11 +180,11 @@ fn parse_timeout_secs(raw: Option<String>, name: &str, default: u64) -> Result<u
 pub fn sanitize_url_credentials(raw: &str) -> String {
     match Url::parse(raw) {
         Ok(mut parsed) => {
-            if parsed.password().is_some() {
-                let _ = parsed.set_password(Some("***"));
+            if parsed.password().is_some() && parsed.set_password(Some("***")).is_err() {
+                return "<opaque-url>".to_owned();
             }
-            if !parsed.username().is_empty() {
-                let _ = parsed.set_username("***");
+            if !parsed.username().is_empty() && parsed.set_username("***").is_err() {
+                return "<opaque-url>".to_owned();
             }
             parsed.to_string()
         }

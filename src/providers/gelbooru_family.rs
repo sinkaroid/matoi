@@ -1,13 +1,22 @@
+use std::time::Duration;
+
+use futures_util::future::join_all;
 use serde::Deserialize;
 use url::Url;
 
 use crate::error::AppError;
 use crate::models::Post;
+use crate::providers::ProviderKind;
 use crate::providers::common::{
-    EiyuuTableMode, deserialize_i64_flexible, deserialize_string_or_int, do_flaresolverr_request,
-    fetch_bytes, fetch_html_with_fs_fallback, map_rating_standard, parse_eiyuu_tags, split_tags,
+    EiyuuTableMode, TagCategories, deserialize_i64_flexible, deserialize_null_default_string,
+    deserialize_string_or_int, do_flaresolverr_request, fetch_bytes, fetch_bytes_optional,
+    fetch_html_with_fs_fallback, map_rating_standard, parse_booru_post_details, parse_eiyuu_tags,
+    push_unique, split_tags,
 };
 use crate::state::AppState;
+
+const TAG_TYPE_CACHE_TTL: Duration = Duration::from_secs(86_400);
+const TAG_ENRICH_TIMEOUT: Duration = Duration::from_secs(18);
 
 #[derive(Deserialize)]
 struct GelbooruResponse {
@@ -32,10 +41,26 @@ struct DapiRawPost {
     score: i64,
     #[serde(default, deserialize_with = "deserialize_string_or_int")]
     directory: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default_string")]
     source: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default_string")]
     image: String,
+    #[serde(default, deserialize_with = "deserialize_null_default_string")]
+    owner: String,
+}
+
+#[derive(Deserialize)]
+struct DapiXmlTags {
+    #[serde(rename = "tag", default)]
+    tags: Vec<DapiXmlTag>,
+}
+
+#[derive(Deserialize)]
+struct DapiXmlTag {
+    #[serde(rename = "@type", default)]
+    kind: String,
+    #[serde(rename = "@name", default)]
+    name: String,
 }
 
 fn map_dapi_posts(raw_posts: Vec<DapiRawPost>, link_prefix: &str) -> Vec<Post> {
@@ -55,6 +80,10 @@ fn map_dapi_posts(raw_posts: Vec<DapiRawPost>, link_prefix: &str) -> Vec<Post> {
             source: rp.source,
             image: rp.image,
             tags: split_tags(&rp.tags),
+            artists: Vec::new(),
+            characters: Vec::new(),
+            copyrights: Vec::new(),
+            uploader: rp.owner,
             link: format!("{link_prefix}{}", rp.id),
         })
         .collect()
@@ -77,12 +106,7 @@ pub async fn fetch_gelbooru(
         q.append_pair("tags", tags);
         q.append_pair("limit", &limit.to_string());
         q.append_pair("pid", &page.saturating_sub(1).to_string());
-        if !state.cfg.gelbooru_api_key.is_empty() {
-            q.append_pair("api_key", &state.cfg.gelbooru_api_key);
-        }
-        if !state.cfg.gelbooru_user_id.is_empty() {
-            q.append_pair("user_id", &state.cfg.gelbooru_user_id);
-        }
+        append_dapi_auth(&mut q, state, ProviderKind::Gelbooru);
     }
 
     let bytes = fetch_bytes(state, url.as_str(), None, true).await?;
@@ -138,12 +162,7 @@ pub async fn fetch_rule34(
         q.append_pair("tags", tags);
         q.append_pair("limit", &limit.to_string());
         q.append_pair("pid", &page.saturating_sub(1).to_string());
-        if !state.cfg.rule34_api_key.is_empty() {
-            q.append_pair("api_key", &state.cfg.rule34_api_key);
-        }
-        if !state.cfg.rule34_api_id.is_empty() {
-            q.append_pair("user_id", &state.cfg.rule34_api_id);
-        }
+        append_dapi_auth(&mut q, state, ProviderKind::Rule34);
     }
 
     let bytes = fetch_bytes(state, url.as_str(), None, true).await?;
@@ -164,6 +183,203 @@ fn parse_rule34_posts(bytes: &[u8]) -> Result<Vec<Post>, AppError> {
         raw_posts,
         "https://rule34.xxx/index.php?page=post&s=view&id=",
     ))
+}
+
+fn append_dapi_auth<'a>(
+    q: &mut url::form_urlencoded::Serializer<'_, url::UrlQuery<'a>>,
+    state: &AppState,
+    provider: ProviderKind,
+) {
+    match provider {
+        ProviderKind::Gelbooru => {
+            if !state.cfg.gelbooru_api_key.is_empty() {
+                q.append_pair("api_key", &state.cfg.gelbooru_api_key);
+            }
+            if !state.cfg.gelbooru_user_id.is_empty() {
+                q.append_pair("user_id", &state.cfg.gelbooru_user_id);
+            }
+        }
+        ProviderKind::Rule34 => {
+            if !state.cfg.rule34_api_key.is_empty() {
+                q.append_pair("api_key", &state.cfg.rule34_api_key);
+            }
+            if !state.cfg.rule34_api_id.is_empty() {
+                q.append_pair("user_id", &state.cfg.rule34_api_id);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn dapi_endpoints(provider: ProviderKind) -> Result<(&'static str, &'static str), AppError> {
+    match provider {
+        ProviderKind::Gelbooru => Ok((
+            "https://gelbooru.com/index.php",
+            "https://gelbooru.com/index.php",
+        )),
+        ProviderKind::Rule34 => Ok((
+            "https://api.rule34.xxx/index.php",
+            "https://rule34.xxx/index.php",
+        )),
+        _ => Err(AppError::Internal(format!(
+            "Unsupported DAPI provider: {}",
+            provider.slug()
+        ))),
+    }
+}
+
+pub async fn fetch_gelbooru_post(state: &AppState, id: i64) -> Result<Option<Post>, AppError> {
+    fetch_dapi_single_post(state, ProviderKind::Gelbooru, id).await
+}
+
+pub async fn fetch_rule34_post(state: &AppState, id: i64) -> Result<Option<Post>, AppError> {
+    fetch_dapi_single_post(state, ProviderKind::Rule34, id).await
+}
+
+async fn fetch_dapi_single_post(
+    state: &AppState,
+    provider: ProviderKind,
+    id: i64,
+) -> Result<Option<Post>, AppError> {
+    let (api_base, html_base) = dapi_endpoints(provider)?;
+    let mut url = Url::parse(api_base)
+        .map_err(|e| AppError::Internal(format!("Invalid {} URL: {e}", provider.slug())))?;
+    {
+        let mut q = url.query_pairs_mut();
+        q.append_pair("page", "dapi");
+        q.append_pair("s", "post");
+        q.append_pair("q", "index");
+        q.append_pair("json", "1");
+        q.append_pair("id", &id.to_string());
+        append_dapi_auth(&mut q, state, provider);
+    }
+
+    let Some(bytes) = fetch_bytes_optional(state, url.as_str(), None, true).await? else {
+        return Ok(None);
+    };
+    let mut posts = match provider {
+        ProviderKind::Gelbooru => parse_gelbooru_posts(&bytes)?,
+        ProviderKind::Rule34 => parse_rule34_posts(&bytes)?,
+        _ => Vec::new(),
+    };
+    if posts.is_empty() {
+        return Ok(None);
+    }
+    let mut post = posts.swap_remove(0);
+
+    // 1) Try HTML detail sidebar (skip wasted direct attempt on Rule34 when FlareSolverr is unconfigured)
+    let try_html = provider != ProviderKind::Rule34 || !state.cfg.flaresolverr_url.is_empty();
+    if try_html {
+        let html_url = format!("{html_base}?page=post&s=view&id={id}");
+        if let Ok(html) = fetch_html_with_fs_fallback(state, &html_url).await {
+            let (cats, uploader) = parse_booru_post_details(&html);
+            if !cats.is_empty() {
+                post.artists = cats.artists;
+                post.characters = cats.characters;
+                post.copyrights = cats.copyrights;
+                if post.uploader.is_empty() && !uploader.is_empty() {
+                    post.uploader = uploader;
+                }
+                return Ok(Some(post));
+            }
+        }
+    }
+
+    // 2) Best-effort bounded enrichment via DAPI s=tag backed by 24h Redis tag cache
+    let mut cats = TagCategories::default();
+    if tokio::time::timeout(
+        TAG_ENRICH_TIMEOUT,
+        enrich_tags_via_dapi_tag_api(state, provider, api_base, &post.tags, &mut cats),
+    )
+    .await
+    .is_err()
+    {
+        tracing::debug!(
+            "DAPI tag enrichment timed out after {}s for {} post {id}",
+            TAG_ENRICH_TIMEOUT.as_secs(),
+            provider.slug()
+        );
+    }
+    post.artists = cats.artists;
+    post.characters = cats.characters;
+    post.copyrights = cats.copyrights;
+    Ok(Some(post))
+}
+
+async fn enrich_tags_via_dapi_tag_api(
+    state: &AppState,
+    provider: ProviderKind,
+    api_base: &str,
+    tags: &[String],
+    cats: &mut TagCategories,
+) {
+    let slug = provider.slug();
+    for chunk in tags.chunks(15) {
+        let batch = join_all(
+            chunk
+                .iter()
+                .map(|tag| resolve_single_tag_category(state, provider, slug, api_base, tag)),
+        )
+        .await;
+        for (tag, category) in chunk.iter().zip(batch) {
+            match category.as_deref() {
+                Some("artist") => push_unique(&mut cats.artists, tag.to_owned()),
+                Some("character") => push_unique(&mut cats.characters, tag.to_owned()),
+                Some("copyright") => push_unique(&mut cats.copyrights, tag.to_owned()),
+                _ => {}
+            }
+        }
+    }
+}
+
+async fn resolve_single_tag_category(
+    state: &AppState,
+    provider: ProviderKind,
+    slug: &str,
+    api_base: &str,
+    tag: &str,
+) -> Option<String> {
+    let cache_key = format!("tagtype:{slug}:{tag}");
+    if let Some(cached) = state.cache.get_json::<String>(&cache_key).await {
+        return Some(cached);
+    }
+
+    let mut url = Url::parse(api_base).ok()?;
+    {
+        let mut q = url.query_pairs_mut();
+        q.append_pair("page", "dapi");
+        q.append_pair("s", "tag");
+        q.append_pair("q", "index");
+        q.append_pair("name", tag);
+        append_dapi_auth(&mut q, state, provider);
+    }
+
+    let bytes = fetch_bytes_optional(state, url.as_str(), None, false)
+        .await
+        .ok()??;
+    let category = parse_dapi_tag_type_xml(&bytes, tag)?.to_owned();
+    state
+        .cache
+        .set_json_with_ttl(&cache_key, &category, TAG_TYPE_CACHE_TTL)
+        .await;
+    Some(category)
+}
+
+fn parse_dapi_tag_type_xml(bytes: &[u8], expected_tag: &str) -> Option<&'static str> {
+    let xml_str = std::str::from_utf8(bytes).ok()?;
+    let parsed: DapiXmlTags = quick_xml::de::from_str(xml_str).ok()?;
+    let tag = parsed
+        .tags
+        .iter()
+        .find(|t| t.name == expected_tag)
+        .or_else(|| parsed.tags.first())?;
+    match tag.kind.trim() {
+        "1" => Some("artist"),
+        "3" => Some("copyright"),
+        "4" => Some("character"),
+        "5" => Some("meta"),
+        _ => Some("general"),
+    }
 }
 
 #[derive(Deserialize)]
@@ -269,6 +485,13 @@ mod tests {
         assert_eq!(posts[0].id, 19_568_563);
         assert_eq!(posts[0].directory, "1827");
         assert_eq!(posts[0].rating, "e");
+        assert_eq!(posts[0].uploader, "whats_that");
+
+        let xml_tag = br#"<?xml version="1.0" encoding="UTF-8"?><tags type="array"><tag type="1" count="199" name="valenthania" ambiguous="false" id="22881475"/></tags>"#;
+        assert_eq!(
+            parse_dapi_tag_type_xml(xml_tag, "valenthania"),
+            Some("artist")
+        );
     }
 
     #[test]

@@ -110,6 +110,10 @@ impl Metrics {
         }
     }
 
+    #[cfg_attr(
+        not(all(target_os = "linux", target_env = "gnu")),
+        allow(unused_variables)
+    )]
     pub fn spawn_collector(self: &std::sync::Arc<Self>, malloc_trim: bool) {
         let metrics = std::sync::Arc::clone(self);
         tokio::spawn(async move {
@@ -138,8 +142,6 @@ impl Metrics {
                 {
                     tracing::warn!("malloc_trim task failed: {err}");
                 }
-                #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-                let _ = malloc_trim;
 
                 // 3. Refresh only current PID + physical memory stats
                 sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), false);
@@ -225,59 +227,65 @@ impl Metrics {
         let mut out = String::with_capacity(6144);
 
         // 1. Process CPU / RAM / VSZ / Disk / Uptime / Event loop lag
-        let _ = writeln!(
-            out,
-            "# HELP process_resident_set_size_bytes Resident Set Size - total physical RAM used by the process\n\
-             # TYPE process_resident_set_size_bytes gauge\n\
-             process_resident_set_size_bytes {rss}\n\n\
-             # HELP process_virtual_memory_bytes Virtual Memory Size - total virtual memory size of the process\n\
-             # TYPE process_virtual_memory_bytes gauge\n\
-             process_virtual_memory_bytes {vsz}\n\n\
-             # HELP process_start_time_seconds Start time of the process since unix epoch (seconds)\n\
-             # TYPE process_start_time_seconds gauge\n\
-             process_start_time_seconds {}\n\n\
-             # HELP process_uptime_seconds Process uptime in seconds\n\
-             # TYPE process_uptime_seconds gauge\n\
-             process_uptime_seconds {:.3}\n\n\
-             # HELP process_cpu_seconds_total Total user + system CPU time spent (seconds)\n\
-             # TYPE process_cpu_seconds_total counter\n\
-             process_cpu_seconds_total {cpu_secs:.6}\n\n\
-             # HELP process_disk_read_bytes_total Total disk read bytes\n\
-             # TYPE process_disk_read_bytes_total counter\n\
-             process_disk_read_bytes_total {disk_read}\n\n\
-             # HELP process_disk_written_bytes_total Total disk written bytes\n\
-             # TYPE process_disk_written_bytes_total counter\n\
-             process_disk_written_bytes_total {disk_written}\n\n\
-             # HELP eventloop_lag_seconds Measured Tokio scheduler delay in seconds\n\
-             # TYPE eventloop_lag_seconds gauge\n\
-             eventloop_lag_seconds {lag_secs:.9}\n",
-            self.start_epoch_secs,
-            self.start_instant.elapsed().as_secs_f64()
+        append_metric_fmt(
+            &mut out,
+            format_args!(
+                "# HELP process_resident_set_size_bytes Resident Set Size - total physical RAM used by the process\n\
+                 # TYPE process_resident_set_size_bytes gauge\n\
+                 process_resident_set_size_bytes {rss}\n\n\
+                 # HELP process_virtual_memory_bytes Virtual Memory Size - total virtual memory size of the process\n\
+                 # TYPE process_virtual_memory_bytes gauge\n\
+                 process_virtual_memory_bytes {vsz}\n\n\
+                 # HELP process_start_time_seconds Start time of the process since unix epoch (seconds)\n\
+                 # TYPE process_start_time_seconds gauge\n\
+                 process_start_time_seconds {}\n\n\
+                 # HELP process_uptime_seconds Process uptime in seconds\n\
+                 # TYPE process_uptime_seconds gauge\n\
+                 process_uptime_seconds {:.3}\n\n\
+                 # HELP process_cpu_seconds_total Total user + system CPU time spent (seconds)\n\
+                 # TYPE process_cpu_seconds_total counter\n\
+                 process_cpu_seconds_total {cpu_secs:.6}\n\n\
+                 # HELP process_disk_read_bytes_total Total disk read bytes\n\
+                 # TYPE process_disk_read_bytes_total counter\n\
+                 process_disk_read_bytes_total {disk_read}\n\n\
+                 # HELP process_disk_written_bytes_total Total disk written bytes\n\
+                 # TYPE process_disk_written_bytes_total counter\n\
+                 process_disk_written_bytes_total {disk_written}\n\n\
+                 # HELP eventloop_lag_seconds Measured Tokio scheduler delay in seconds\n\
+                 # TYPE eventloop_lag_seconds gauge\n\
+                 eventloop_lag_seconds {lag_secs:.9}",
+                self.start_epoch_secs,
+                self.start_instant.elapsed().as_secs_f64()
+            ),
         );
 
         // 2. System RAM stats
-        let _ = writeln!(
-            out,
-            "# HELP system_total_memory_bytes Total physical system memory (bytes)\n\
-             # TYPE system_total_memory_bytes gauge\n\
-             system_total_memory_bytes {sys_total}\n\n\
-             # HELP system_used_memory_bytes Used physical system memory (bytes)\n\
-             # TYPE system_used_memory_bytes gauge\n\
-             system_used_memory_bytes {sys_used}\n\n\
-             # HELP system_free_memory_bytes Free physical system memory (bytes)\n\
-             # TYPE system_free_memory_bytes gauge\n\
-             system_free_memory_bytes {sys_free}\n"
+        append_metric_fmt(
+            &mut out,
+            format_args!(
+                "# HELP system_total_memory_bytes Total physical system memory (bytes)\n\
+                 # TYPE system_total_memory_bytes gauge\n\
+                 system_total_memory_bytes {sys_total}\n\n\
+                 # HELP system_used_memory_bytes Used physical system memory (bytes)\n\
+                 # TYPE system_used_memory_bytes gauge\n\
+                 system_used_memory_bytes {sys_used}\n\n\
+                 # HELP system_free_memory_bytes Free physical system memory (bytes)\n\
+                 # TYPE system_free_memory_bytes gauge\n\
+                 system_free_memory_bytes {sys_free}"
+            ),
         );
 
         // 3. Tokio runtime stats
-        let _ = writeln!(
-            out,
-            "# HELP tokio_worker_threads Number of Tokio worker threads\n\
-             # TYPE tokio_worker_threads gauge\n\
-             tokio_worker_threads {tokio_workers}\n\n\
-             # HELP tokio_global_queue_depth Global Tokio scheduler task queue depth\n\
-             # TYPE tokio_global_queue_depth gauge\n\
-             tokio_global_queue_depth {tokio_queue_depth}\n"
+        append_metric_fmt(
+            &mut out,
+            format_args!(
+                "# HELP tokio_worker_threads Number of Tokio worker threads\n\
+                 # TYPE tokio_worker_threads gauge\n\
+                 tokio_worker_threads {tokio_workers}\n\n\
+                 # HELP tokio_global_queue_depth Global Tokio scheduler task queue depth\n\
+                 # TYPE tokio_global_queue_depth gauge\n\
+                 tokio_global_queue_depth {tokio_queue_depth}"
+            ),
         );
 
         // 4. HTTP RED metrics
@@ -287,11 +295,13 @@ impl Metrics {
         out.push_str("# TYPE http_requests_in_flight gauge\n");
         if let Ok(map) = self.in_flight.lock() {
             for (method, val) in map.iter() {
-                let _ = writeln!(
-                    out,
-                    "http_requests_in_flight{{method=\"{}\"}} {}",
-                    escape_label(method),
-                    val.load(Ordering::Relaxed)
+                append_metric_fmt(
+                    &mut out,
+                    format_args!(
+                        "http_requests_in_flight{{method=\"{}\"}} {}",
+                        escape_label(method),
+                        val.load(Ordering::Relaxed)
+                    ),
                 );
             }
         }
@@ -301,13 +311,15 @@ impl Metrics {
         out.push_str("# TYPE http_requests_total counter\n");
         if let Ok(map) = self.totals.lock() {
             for (k, val) in map.iter() {
-                let _ = writeln!(
-                    out,
-                    "http_requests_total{{method=\"{}\",route=\"{}\",status=\"{}\"}} {}",
-                    escape_label(&k.method),
-                    escape_label(&k.route),
-                    k.status,
-                    val.load(Ordering::Relaxed)
+                append_metric_fmt(
+                    &mut out,
+                    format_args!(
+                        "http_requests_total{{method=\"{}\",route=\"{}\",status=\"{}\"}} {}",
+                        escape_label(&k.method),
+                        escape_label(&k.route),
+                        k.status,
+                        val.load(Ordering::Relaxed)
+                    ),
                 );
             }
         }
@@ -320,33 +332,48 @@ impl Metrics {
                 let m = escape_label(&k.method);
                 let r = escape_label(&k.route);
                 for (bound, &count) in HISTOGRAM_BUCKETS.iter().zip(s.buckets.iter()) {
-                    let _ = writeln!(
-                        out,
-                        "http_request_duration_seconds_bucket{{method=\"{m}\",route=\"{r}\",status=\"{}\",le=\"{bound}\"}} {count}",
-                        k.status
+                    append_metric_fmt(
+                        &mut out,
+                        format_args!(
+                            "http_request_duration_seconds_bucket{{method=\"{m}\",route=\"{r}\",status=\"{}\",le=\"{bound}\"}} {count}",
+                            k.status
+                        ),
                     );
                 }
-                let _ = writeln!(
-                    out,
-                    "http_request_duration_seconds_bucket{{method=\"{m}\",route=\"{r}\",status=\"{}\",le=\"+Inf\"}} {}",
-                    k.status, s.count
+                append_metric_fmt(
+                    &mut out,
+                    format_args!(
+                        "http_request_duration_seconds_bucket{{method=\"{m}\",route=\"{r}\",status=\"{}\",le=\"+Inf\"}} {}",
+                        k.status, s.count
+                    ),
                 );
                 let sum_secs = (s.sum_nanos as f64) / 1_000_000_000.0;
-                let _ = writeln!(
-                    out,
-                    "http_request_duration_seconds_sum{{method=\"{m}\",route=\"{r}\",status=\"{}\"}} {sum_secs:.9}",
-                    k.status
+                append_metric_fmt(
+                    &mut out,
+                    format_args!(
+                        "http_request_duration_seconds_sum{{method=\"{m}\",route=\"{r}\",status=\"{}\"}} {sum_secs:.9}",
+                        k.status
+                    ),
                 );
-                let _ = writeln!(
-                    out,
-                    "http_request_duration_seconds_count{{method=\"{m}\",route=\"{r}\",status=\"{}\"}} {}",
-                    k.status, s.count
+                append_metric_fmt(
+                    &mut out,
+                    format_args!(
+                        "http_request_duration_seconds_count{{method=\"{m}\",route=\"{r}\",status=\"{}\"}} {}",
+                        k.status, s.count
+                    ),
                 );
             }
         }
 
         out
     }
+}
+
+fn append_metric_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    if out.write_fmt(args).is_err() {
+        tracing::warn!("Failed to format Prometheus metric line");
+    }
+    out.push('\n');
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]

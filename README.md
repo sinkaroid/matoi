@@ -60,6 +60,10 @@ Matoi acts as a unified REST and GraphQL gateway across all supported booru prov
       "source": "...",
       "image": "...",
       "tags": ["..."],
+      "artists": ["..."],
+      "characters": ["..."],
+      "copyrights": ["..."],
+      "uploader": "...",
       "link": "..."
     }
   ]
@@ -68,8 +72,8 @@ Matoi acts as a unified REST and GraphQL gateway across all supported booru prov
 
 ## Features
 
-- Consistent, normalized JSON output across all supported booru providers.
-- Dual REST and GraphQL interfaces sharing the same cache and responses.
+- Consistent, normalized JSON output across all supported booru providers (including `artists`, `characters`, `copyrights`, `uploader`, and flat `tags`).
+- Dual REST and GraphQL interfaces sharing the same cache and responses (`/posts`, `/post/{id}`, `query_completion`, and GraphQL `posts` / `post` / `completion`).
 - Built-in media proxy (`/api/{provider}/media`) to bypass upstream hotlink blocks and CORS issues.
 - Tag autocomplete (`query_completion`) powered by official endpoints or [eiyuu](https://www.npmjs.com/package/eiyuu)-style scraping.
 - Result shuffling via `?shuffle=1` or `?random=true` across all providers.
@@ -299,6 +303,59 @@ Example:
 http://localhost:3000/api/danbooru/posts?api_key=matoi&tags=yuri&limit=10&page=1
 ```
 
+### Single post
+
+Fetches a single post by numeric ID with categorized tag fields (`artists`, `characters`, `copyrights`) and `uploader`. Cached in Redis under `{provider}:post:{id}`.
+
+```
+GET /api/{provider}/post/{id}
+```
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | int | Yes | Positive numeric post ID (`400` if invalid/non-positive) |
+
+Example:
+
+```
+http://localhost:3000/api/rule34/post/18495197?api_key=matoi
+```
+
+**Success (`200 OK`):**
+
+```json
+{
+  "success": true,
+  "provider": "rule34",
+  "post": {
+    "id": 18495197,
+    "tags": ["..."],
+    "artists": ["valenthania"],
+    "characters": ["aether_(genshin_impact)", "tsaritsa_(genshin_impact)"],
+    "copyrights": ["genshin_impact", "hoyoverse", "mihoyo"],
+    "uploader": "bot",
+    "...": "..."
+  }
+}
+```
+
+**Not found (`404 Not Found`):**
+
+```json
+{
+  "success": false,
+  "provider": "rule34",
+  "post": null
+}
+```
+
+> [!NOTE]
+> Categorized tags (`artists`, `characters`, `copyrights`) and `uploader` populate automatically in `/posts` where the upstream provides them with zero extra requests:
+> - **Danbooru**: `tag_string_artist`, `tag_string_character`, `tag_string_copyright` (`uploader: ""` because upstream post JSON only exposes numeric `uploader_id`).
+> - **Moebooru (`yandere`, `konachan_com`, `konachan_net`)**: `api_version=2&include_tags=1` returns both tag categories and `author` (`uploader`) in one request.
+> - **Philomena (`derpibooru`, `furbooru`)**: extracts `artist:` tags into `artists` plus `uploader` (null-tolerant).
+> - **Gelbooru / Rule34 / XML Booru / E621 / E926 / Realbooru**: `/posts` keeps flat `tags` fast (`owner` -> `uploader` on Gelbooru/Rule34; `uploader_name` -> `uploader` on E621/E926), while `/api/{provider}/post/{id}` resolves full categories via detail HTML (with FlareSolverr fallback on WAF-guarded hosts, `e6xx` HTML `data-category`, or bounded Redis-cached DAPI `s=tag` lookup for Rule34/Gelbooru).
+
 ### Media proxy
 
 Streams images and video from upstream CDNs with hotlink bypass (`Referer` headers) and `Range` support (`206 Partial Content`). Pass `&download=1` for `Content-Disposition: attachment`. Media routes are public so `matoi_*_url` links work directly in browsers and `<img>` tags without passing an API key.
@@ -330,6 +387,17 @@ query {
       matoi_file_url
       rating
       tags
+      artists
+      characters
+      copyrights
+      uploader
+    }
+    post(id: 12707421) {
+      id
+      artists
+      characters
+      copyrights
+      uploader
     }
     completion(tags: "yuri")
   }
@@ -366,12 +434,13 @@ See [`docs/graphql.md`](./docs/graphql.md) for cURL, Node.js, Bun, Rust, and Dar
 
 ### Error handling
 
-| Status | Meaning                                         |
-| ------ | ----------------------------------------------- |
-| `200`  | Success                                         |
-| `401`  | Invalid or missing API key                      |
-| `404`  | No results found (`[]`, never `null`)           |
-| `502`  | Upstream provider error or unreachable endpoint |
+| Status | Meaning                                                |
+| ------ | ------------------------------------------------------ |
+| `200`  | Success                                                |
+| `400`  | Invalid parameters (e.g. non-positive `id`, empty `tags`) |
+| `401`  | Invalid or missing API key                             |
+| `404`  | No results found (`posts: []` or `post: null`)         |
+| `502`  | Upstream provider error or unreachable endpoint        |
 
 ## Authentication
 

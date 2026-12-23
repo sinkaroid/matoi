@@ -112,6 +112,10 @@ impl ProviderKind {
         format!("{}:posts:{tags}:{limit}:{page}", self.slug())
     }
 
+    pub fn post_cache_key(self, id: i64) -> String {
+        format!("{}:post:{id}", self.slug())
+    }
+
     pub async fn fetch_posts(
         self,
         state: &AppState,
@@ -134,6 +138,25 @@ impl ProviderKind {
             Self::Derpibooru => philomena::fetch_philomena(state, false, tags, limit, page).await,
             Self::Furbooru => philomena::fetch_philomena(state, true, tags, limit, page).await,
             Self::Realbooru => realbooru::fetch_realbooru(state, tags, limit, page).await,
+        }
+    }
+
+    pub async fn fetch_post(self, state: &AppState, id: i64) -> Result<Option<Post>, AppError> {
+        match self {
+            Self::Danbooru => danbooru_family::fetch_danbooru_post(state, id).await,
+            Self::E621 => danbooru_family::fetch_e6xx_post(state, false, id).await,
+            Self::E926 => danbooru_family::fetch_e6xx_post(state, true, id).await,
+            Self::Gelbooru => gelbooru_family::fetch_gelbooru_post(state, id).await,
+            Self::Rule34 => gelbooru_family::fetch_rule34_post(state, id).await,
+            Self::Hypnohub | Self::Safebooru | Self::Tbib | Self::Xbooru => {
+                xml_booru::fetch_xml_booru_post(self, state, id).await
+            }
+            Self::Yandere | Self::KonachanCom | Self::KonachanNet => {
+                moebooru::fetch_moebooru_post(self, state, id).await
+            }
+            Self::Derpibooru => philomena::fetch_philomena_post(state, false, id).await,
+            Self::Furbooru => philomena::fetch_philomena_post(state, true, id).await,
+            Self::Realbooru => realbooru::fetch_realbooru_post(state, id).await,
         }
     }
 

@@ -5,8 +5,8 @@ use crate::error::AppError;
 use crate::models::Post;
 use crate::providers::ProviderKind;
 use crate::providers::common::{
-    EiyuuTableMode, extract_dir_and_image, fetch_bytes, map_rating_standard, parse_eiyuu_tags,
-    split_tags,
+    EiyuuTableMode, extract_dir_and_image, fetch_bytes, fetch_bytes_optional, map_rating_standard,
+    parse_booru_post_details, parse_eiyuu_tags, split_tags,
 };
 use crate::state::AppState;
 
@@ -73,6 +73,55 @@ pub async fn fetch_xml_booru(
     parse_xml_booru_posts(&bytes, host)
 }
 
+pub async fn fetch_xml_booru_post(
+    provider: ProviderKind,
+    state: &AppState,
+    id: i64,
+) -> Result<Option<Post>, AppError> {
+    let host = host_for(provider)?;
+    let mut url = Url::parse(&format!("https://{host}/index.php"))
+        .map_err(|e| AppError::Internal(format!("Invalid {host} URL: {e}")))?;
+    {
+        let mut q = url.query_pairs_mut();
+        q.append_pair("page", "dapi");
+        q.append_pair("s", "post");
+        q.append_pair("q", "index");
+        q.append_pair("id", &id.to_string());
+    }
+
+    let Some(bytes) = fetch_bytes_optional(state, url.as_str(), None, false).await? else {
+        return Ok(None);
+    };
+    let mut posts = parse_xml_booru_posts(&bytes, host)?;
+    if posts.is_empty() {
+        return Ok(None);
+    }
+    let mut post = posts.swap_remove(0);
+
+    let detail_url = format!("https://{host}/index.php?page=post&s=view&id={id}");
+    if let Ok(Some(html_bytes)) = fetch_bytes_optional(state, &detail_url, None, false).await {
+        let html = String::from_utf8_lossy(&html_bytes);
+        let (cats, uploader) = parse_booru_post_details(&html);
+        if !cats.artists.is_empty() {
+            post.artists = cats.artists;
+        }
+        if !cats.characters.is_empty() {
+            post.characters = cats.characters;
+        }
+        if !cats.copyrights.is_empty() {
+            post.copyrights = cats.copyrights;
+        }
+        if post.tags.is_empty() && !cats.all_tags.is_empty() {
+            post.tags = cats.all_tags;
+        }
+        if !uploader.is_empty() {
+            post.uploader = uploader;
+        }
+    }
+
+    Ok(Some(post))
+}
+
 fn parse_xml_booru_posts(bytes: &[u8], host: &str) -> Result<Vec<Post>, AppError> {
     let xml_str = std::str::from_utf8(bytes)
         .map_err(|e| AppError::BadGateway(format!("Invalid UTF-8 XML from {host}: {e}")))?;
@@ -99,6 +148,10 @@ fn parse_xml_booru_posts(bytes: &[u8], host: &str) -> Result<Vec<Post>, AppError
                 source: rp.source,
                 image,
                 tags: split_tags(&rp.tags),
+                artists: Vec::new(),
+                characters: Vec::new(),
+                copyrights: Vec::new(),
+                uploader: String::new(),
                 link: format!("https://{host}/index.php?page=post&s=view&id={}", rp.id),
             }
         })

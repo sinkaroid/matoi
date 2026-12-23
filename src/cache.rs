@@ -64,6 +64,10 @@ impl CacheManager {
     }
 
     pub async fn set_json<T: Serialize>(&self, key: &str, value: &T) {
+        self.set_json_with_ttl(key, value, self.ttl).await;
+    }
+
+    pub async fn set_json_with_ttl<T: Serialize>(&self, key: &str, value: &T, ttl: Duration) {
         let Some(pool) = &self.pool else {
             return;
         };
@@ -71,7 +75,7 @@ impl CacheManager {
             return;
         };
 
-        let ttl_secs = self.ttl.as_secs().max(1);
+        let ttl_secs = ttl.as_secs().max(1);
         if let Ok(mut conn) = pool.get().await
             && let Err(err) = conn.set_ex::<_, _, ()>(key, raw, ttl_secs).await
         {
