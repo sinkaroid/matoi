@@ -1,6 +1,6 @@
 [package]
 name = "matoi"
-version = "15.8.8-alpha"
+version = "15.8.9-alpha"
 edition = "2024"
 rust-version = "1.98.0"
 default-run = "matoi"
@@ -8,7 +8,6 @@ description = "Unified REST + GraphQL API gateway for booru imageboards"
 
 [dependencies]
 async-graphql = { version = "7", default-features = false }
-async-graphql-axum = "7"
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "matched-path", "query", "tokio"] }
 bytes = "1"
 deadpool-redis = { version = "0.18", default-features = false, features = ["rt_tokio_1"] }
